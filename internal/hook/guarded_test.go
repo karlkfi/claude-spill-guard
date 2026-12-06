@@ -51,6 +51,10 @@ var (
 		// İ has no fold, and APFS keeps it apart from i, so this is not
 		// `.env.dist`.
 		"/w/app/.env.dİst",
+		// filepath.Dir cleans, so the parent is the one these land in.
+		"/home/k/.aws/../.aws/credentials",
+		"/home/k/.aws/./credentials",
+		"/home/k/x/../.kube/config",
 	}
 	openPaths = []string{
 		// Measured: 29 of 29 reads of these in a week, not one a credential.
@@ -71,6 +75,9 @@ var (
 		"/w/app/config",
 		"/w/app/config.json",
 		"/w/app/notes.txt",
+		// Spelled under a member's parent and landing outside it.
+		"/home/k/.aws/../credentials",
+		"/home/k/.docker/x/../../config.json",
 	}
 )
 
@@ -458,4 +465,81 @@ func TestAnAtTokenRefusalDoesNotCarryAKeyShapedPath(t *testing.T) {
 	if strings.Contains(stdout+stderr, secret) {
 		t.Errorf("the key-shaped path reached the output: %q %q", stdout, stderr)
 	}
+}
+
+// A symlink into the class, on every surface that opens a file. Before this
+// each call below exited 0 in silence -- driven 2026-11-28 on a binary built
+// from 41e299f -- because membership was read off the name the call spelled
+// and every one of these spells an ordinary name. The links cover both levels,
+// the file and its parent, relative and absolute, and a template's name over a
+// real dotenv, which the spelled check alone lets out.
+func TestAGuardedPathReachedThroughASymlinkIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	plant(t, dir, ".env", "PORT=3000\n")
+	plant(t, dir, ".aws/credentials", "PORT=3000\n")
+	plant(t, dir, "plain.txt", "PORT=3000\n")
+	links := map[string]string{
+		"app.cfg":      ".env",
+		".env.example": ".env",
+		"notes.txt":    ".aws/credentials",
+		"awsdir":       ".aws",
+		"mnt":          filepath.Join(dir, ".aws"),
+		// EvalSymlinks hands back this spelling rather than the one on
+		// disk, so only the fold gets it into the class.
+		"upper.txt": ".AWS/Credentials",
+		"link.txt":  "plain.txt",
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Skipf("no symlink here: %v", err)
+		}
+	}
+	refused := map[string]string{
+		"app.cfg":            "a dotenv file",
+		".env.example":       "a dotenv file",
+		"notes.txt":          "an AWS credentials file",
+		"awsdir/credentials": "an AWS credentials file",
+		"mnt/credentials":    "an AWS credentials file",
+		"upper.txt":          "an AWS credentials file",
+	}
+	refusedAs := func(t *testing.T, reason, class string) {
+		t.Helper()
+		if !strings.Contains(reason, class+" reached through a symlink") {
+			t.Errorf("the reason does not refuse it as %q through a symlink: %q", class, reason)
+		}
+	}
+	for rel, class := range refused {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			// upper.txt dangles on a case-sensitive volume, and a dangling
+			// link opens nothing.
+			continue
+		}
+		t.Run("cat "+rel, func(t *testing.T) {
+			_, stdout, _ := drive(t, bashCall(t, "cat "+rel, dir))
+			refusedAs(t, reasonOf(t, stdout), class)
+		})
+		t.Run("Read "+rel, func(t *testing.T) {
+			_, stdout, _ := drive(t,
+				`{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":`+
+					quote(t, filepath.Join(dir, rel))+`}}`)
+			refusedAs(t, reasonOf(t, stdout), class)
+		})
+		t.Run("@"+rel, func(t *testing.T) {
+			refusedAs(t, promptAt(t, dir, "see @"+rel), class)
+		})
+		t.Run("Grep "+rel, func(t *testing.T) {
+			_, stdout, _ := drive(t, grepToolCall(t, dir,
+				map[string]string{"pattern": "PORT", "path": rel, "output_mode": "content"}))
+			refusedAs(t, reasonOf(t, stdout), class)
+		})
+	}
+	// The control: a link to an ordinary file is read like the file.
+	t.Run("a link outside the class", func(t *testing.T) {
+		if _, stdout, _ := drive(t, bashCall(t, "cat link.txt", dir)); stdout != "" {
+			t.Errorf("cat of a link to an ordinary file was refused: %q", stdout)
+		}
+		if reason := promptAt(t, dir, "see @link.txt"); reason != "" {
+			t.Errorf("@ of a link to an ordinary file was refused: %q", reason)
+		}
+	})
 }

@@ -198,6 +198,12 @@ So a clean scan of one of these files is a report on the thirteen of those shape
 
 **Membership is read off the name, because that is what "credentials by convention" means.** `.env` and `.env.<anything>`, `~/.aws/credentials`, `.netrc` and `_netrc`, `.git-credentials`, `~/.docker/config.json`, and a kubeconfig — `~/.kube/config`, a file named `kubeconfig`, and `*.kubeconfig`.
 
+**The name is read twice: as the call spelled it, and where its symlinks lead.** Either being a member refuses the read.
+Until Q280 only the spelling was read, so a link with an ordinary name opened a member in silence — driven 2026-11-28 on a binary built from `41e299f`, `cat notes.txt` with `notes.txt -> .aws/credentials` exited 0, and so did a link at the parent (`awsdir -> .aws`), a relative or an absolute one, on `Read`, `Bash` and `@` alike.
+The resolved path is case-folded like the spelled one, because `filepath.EvalSymlinks` hands back a link's target as the link spells it: `-> .AWS/Credentials` comes back in capitals whatever the directory on disk is called.
+Two neighbours stay out, and the reason does not claim them.
+A hard link has no destination to resolve, since `notes.txt` and `.aws/credentials` are then one file under two names, and a bind mount or a macOS firmlink is invisible to the resolve; both are the class's own limit, membership read off a name, rather than something one more resolve would reach.
+
 **`~/.claude/settings.json` is not in it, and the measurement is the reason.** It was the class's first-named member.
 Swept over 24,381 `Bash` calls and 521 `Read` calls in 238 transcript files on this machine, the seven days to 2026-09-04, by driving `internal/bash`, `internal/readers` and the shipped resolver over the real command strings:
 
