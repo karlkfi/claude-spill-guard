@@ -317,7 +317,7 @@ func filteredLater(segments []bash.Segment, i int, dir string, dirUnknown bool) 
 		name := filepath.Base(tokens[0])
 		if name == "spill-guard" || name == "spill-guard.exe" ||
 			filepath.ToSlash(tokens[0]) == self() {
-			return !copiedAround(segments, i, j, dir, dirUnknown) && !unknownStage(segments, i, j)
+			return !copiedAround(segments, i, j, dir, dirUnknown, false) && !unknownStage(segments, i, j)
 		}
 	}
 	return false
@@ -330,13 +330,15 @@ func filteredLater(segments []bash.Segment, i int, dir string, dirUnknown bool) 
 //
 // A copy to a regular file is allowed only where nothing else in the string
 // can read it: a later call that reads it is scanned then, but a `cat out.log`
-// later in this string is resolved before the file is written. A name is
+// later in this string is resolved before the file is written. With anyFile it
+// is never allowed, because that later scan clears a copy no rule recognises,
+// which is what an `env` dump or a guarded read is (Q272). A name is
 // judged where it lands rather than how it is spelled, so `//dev/stderr`,
 // `../../dev/stderr` and a symlink to a device count as the device: anything
 // under /dev or /proc other than stdout and /dev/null, anything that exists and
 // is not a regular file, and a name this cannot settle -- a `$`, a glob, a `>(`,
 // a relative name where the directory is lost -- are refused outright.
-func copiedAround(segments []bash.Segment, i, j int, dir string, dirUnknown bool) bool {
+func copiedAround(segments []bash.Segment, i, j int, dir string, dirUnknown, anyFile bool) bool {
 	toFile := false
 	for k := i; k < j; k++ {
 		s := segments[k]
@@ -415,6 +417,9 @@ func copiedAround(segments []bash.Segment, i, j int, dir string, dirUnknown bool
 			}
 			// Stat follows a symlink, as the writer's open does.
 			if info, err := os.Stat(filepath.FromSlash(w)); err == nil && !info.Mode().IsRegular() {
+				return true
+			}
+			if anyFile {
 				return true
 			}
 			toFile = true
