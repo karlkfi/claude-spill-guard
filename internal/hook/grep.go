@@ -317,7 +317,8 @@ func filteredLater(segments []bash.Segment, i int, dir string, dirUnknown bool) 
 		name := filepath.Base(tokens[0])
 		if name == "spill-guard" || name == "spill-guard.exe" ||
 			filepath.ToSlash(tokens[0]) == self() {
-			return !copiedAround(segments, i, j, dir, dirUnknown, false) && !unknownStage(segments, i, j)
+			return !copiedAround(segments, i, j, dir, dirUnknown, false) && !unknownStage(segments, i, j) &&
+				!bodiesAround(segments, i, j, true)
 		}
 	}
 	return false
@@ -373,27 +374,8 @@ func copiedAround(segments []bash.Segment, i, j int, dir string, dirUnknown, any
 		for _, d := range wrap.Chdirs {
 			cmdDir, cmdDirUnknown = chdirTo(d, cmdDir, cmdDirUnknown)
 		}
-		argv := wrap.Argv
-		name := ""
-		if len(argv) > 0 {
-			name = filepath.Base(argv[0])
-		}
-		switch name {
-		case "tee", "gtee":
-			flags := true
-			for _, a := range argv[1:] {
-				if flags && a == "--" {
-					flags = false
-				} else if !flags || !strings.HasPrefix(a, "-") || a == "-" {
-					written = append(written, write{a, cmdDir, cmdDirUnknown})
-				}
-			}
-		case "dd", "gdd":
-			for _, a := range argv[1:] {
-				if out, ok := strings.CutPrefix(a, "of="); ok {
-					written = append(written, write{out, cmdDir, cmdDirUnknown})
-				}
-			}
+		for _, w := range writesTo(wrap.Argv) {
+			written = append(written, write{w, cmdDir, cmdDirUnknown})
 		}
 		for _, wr := range written {
 			w := wr.name
@@ -435,6 +417,33 @@ func copiedAround(segments []bash.Segment, i, j int, dir string, dirUnknown, any
 		}
 	}
 	return false
+}
+
+// writesTo is the names a tee or dd in argv writes what it reads to, besides
+// its stdout.
+func writesTo(argv []string) []string {
+	if len(argv) == 0 {
+		return nil
+	}
+	var out []string
+	switch filepath.Base(argv[0]) {
+	case "tee", "gtee":
+		flags := true
+		for _, a := range argv[1:] {
+			if flags && a == "--" {
+				flags = false
+			} else if !flags || !strings.HasPrefix(a, "-") || a == "-" {
+				out = append(out, a)
+			}
+		}
+	case "dd", "gdd":
+		for _, a := range argv[1:] {
+			if o, ok := strings.CutPrefix(a, "of="); ok {
+				out = append(out, o)
+			}
+		}
+	}
+	return out
 }
 
 // unknownStage reports whether a stage between the grep at i and the filter at
@@ -493,12 +502,80 @@ func downstream(segments []bash.Segment, i, k int) bool {
 // their own. What the body runs is unknownBody's to judge.
 func substitutedAround(segments []bash.Segment, i, k int) bool {
 	for _, body := range bodyOf(segments, i, k) {
-		if body.StdoutAway || body.StdoutFile != "" {
+		if bodyWrites(body) {
 			return true
 		}
-		p := bash.ShKeywordPeel(body.Tokens, body.QuotedFrom)
-		if readers.PeelWrappers(bash.StripEnvPrefix(body.Tokens[p:], body.QuotedFrom[p:])).Opaque {
+	}
+	return false
+}
+
+// bodyWrites reports whether a body segment writes anywhere but its stdout:
+// a redirect, a wrapper whose grammar was lost, or a tee or dd operand, which
+// is what `env | cut -d$(tee /dev/stderr) -f1 | sort` writes the dump through.
+func bodyWrites(body bash.Segment) bool {
+	if body.StdoutAway || body.StdoutFile != "" {
+		return true
+	}
+	p := bash.ShKeywordPeel(body.Tokens, body.QuotedFrom)
+	wrap := readers.PeelWrappers(bash.StripEnvPrefix(body.Tokens[p:], body.QuotedFrom[p:]))
+	return wrap.Opaque || len(writesTo(wrap.Argv)) > 0
+}
+
+// bodiesAround reports whether a substitution body on a stage after i, through
+// the stage at j, writes what it reads somewhere else, and for a grep whether
+// it runs anything passThrough does not know. A body on any stage reads that
+// stage's stdin, the last stage and the filter's own included: driven on bash
+// 5.3.15, `env | cut -d"$(cat >&2)" -f1` and `grep -rn x . | grep -v "$(cat
+// >&2)" | spill-guard filter` each put what they read on stderr (Q274).
+//
+// A body bash.Segments split out sits ahead of its stage, where bodyOf finds
+// it. One inside a word -- quoted, a backtick, or a bash 5.3 `${ …; }` -- stays
+// in the stage's token, so the word is read here.
+func bodiesAround(segments []bash.Segment, i, j int, grep bool) bool {
+	for k := i + 1; k <= j && k < len(segments); k++ {
+		s := segments[k]
+		if s.Pipe != segments[i].Pipe || !downstream(segments, i, k) {
+			continue
+		}
+		if substitutedAround(segments, i, k) || grep && unknownBody(segments, i, k) {
 			return true
+		}
+		for _, tok := range s.Tokens {
+			if wordBodies(tok, grep) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// wordBodies reports whether a substitution a word still holds would be
+// refused as a split-out body is. A `${ …; }` or `${| …; }` is refused
+// outright, since nothing here scans one, and so is a body that holds another
+// expansion, as unknownBody refuses it.
+func wordBodies(tok string, grep bool) bool {
+	for _, open := range []string{"${ ", "${\t", "${\n", "${|"} {
+		if strings.Contains(tok, open) {
+			return true
+		}
+	}
+	for _, sub := range bash.CommandSubstitutionSpans(tok, true) {
+		segs, err := bash.Segments(sub.Body)
+		if err != nil {
+			return true
+		}
+		for _, body := range segs {
+			if bodyWrites(body) || strings.ContainsAny(strings.Join(body.Tokens, " "), "$`") {
+				return true
+			}
+			if !grep {
+				continue
+			}
+			p := bash.ShKeywordPeel(body.Tokens, body.QuotedFrom)
+			argv := readers.PeelWrappers(bash.StripEnvPrefix(body.Tokens[p:], body.QuotedFrom[p:])).Argv
+			if body.Here || len(argv) > 0 && !passThrough(filepath.Base(argv[0]), argv[1:]) {
+				return true
+			}
 		}
 	}
 	return false

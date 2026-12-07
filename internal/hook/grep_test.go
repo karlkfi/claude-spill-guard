@@ -645,6 +645,40 @@ func TestABodyIsJudgedByItsWritesForEveryCaller(t *testing.T) {
 	}
 }
 
+// A command substitution on a stage reads the stage's stdin as a `<(…)` body
+// does, and one in a word is never split into segments of its own (Q274).
+// Driven on bash 5.3.15 with a planted line: every refused shape but `$(awk
+// 1)` put it on stderr, and `grep -v nomatch` put it nowhere. `$(awk 1)` is
+// refused as a program passThrough does not know, as a `<(awk 1)` is.
+func TestASubstitutionInAStageIsReadAsABody(t *testing.T) {
+	dir := grepTree(t)
+	for _, command := range []string{
+		`grep -rn foo . | grep -v "$(cat >&2)" | spill-guard filter`,
+		`grep -rn foo . | grep -v "x$(cat >&2)" | spill-guard filter`,
+		"grep -rn foo . | grep -v $(cat >&2) | spill-guard filter",
+		"grep -rn foo . | grep -v \"`cat >&2`\" | spill-guard filter",
+		"grep -rn foo . | grep -v `cat >&2` | spill-guard filter",
+		`grep -rn foo . | grep -v "${ cat >&2; }" | spill-guard filter`,
+		`grep -rn foo . | grep -v "${| cat >&2; }" | spill-guard filter`,
+		`grep -rn foo . | grep -v "$(awk 1)" | spill-guard filter`,
+		// The filter's own stage reads the matches too.
+		`grep -rn foo . | spill-guard filter "$(cat >&2)"`,
+	} {
+		t.Run(command+" is refused", func(t *testing.T) {
+			denyReason(t, bashCall(t, command, dir))
+		})
+	}
+	for _, command := range []string{
+		"grep -rn foo . | grep -v nomatch | spill-guard filter",
+		`grep -rn foo . | grep -v "$(echo nomatch)" | spill-guard filter`,
+		`grep -rn foo . | grep -v "$((1+1))" | spill-guard filter`,
+	} {
+		t.Run(command+" is allowed", func(t *testing.T) {
+			allowed(t, bashCall(t, command, dir))
+		})
+	}
+}
+
 // The hatch reaches this refusal like the others: a confirmation, not an allow.
 func TestTheOverrideDowngradesAGrepRefusal(t *testing.T) {
 	code, stdout, stderr := drive(t, bashCall(t,

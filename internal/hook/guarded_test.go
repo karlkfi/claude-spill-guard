@@ -216,6 +216,18 @@ func TestAReadIntoAProcessSubstitutionIsRefused(t *testing.T) {
 	}
 }
 
+// A substitution on the filter reads the file too, as it reads the dump (Q274).
+func TestAReadIntoASubstitutionOnTheFilterIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	code, stdout, stderr := drive(t, bashCall(t, "cat "+name+` | cut -d"$(cat >&2)" -f1`, dir))
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if reason := reasonOf(t, stdout); !strings.Contains(reason, "a dotenv file") {
+		t.Errorf("the reason does not name the class: %q", reason)
+	}
+}
+
 // A copy to a file leaves the class behind it, absolute or relative: a later
 // `cat copy.txt` is not a guarded path, and its contents match no rule (Q272).
 func TestAReadCopiedToAFileIsRefused(t *testing.T) {

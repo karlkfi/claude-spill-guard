@@ -222,6 +222,20 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		// Refused on a target the lexer reads as `>`, not on the body; pinned
 		// so a change to how `> >(` lexes cannot allow it unseen (Q279).
 		"env > >(cat >&2) | cut -d= -f1": true,
+		// A substitution on any stage reads the stage's stdin, the last
+		// stage's included, and one in a word is read from the word (Q274).
+		"env | cut -d$(tee /dev/stderr) -f1 | sort": true,
+		`env | cut -d"$(cat >&2)" -f1 | sort`:       true,
+		"env | cut -d`cat >&2` -f1 | sort":          true,
+		`env | cut -d"${ cat >&2; }" -f1 | sort`:    true,
+		`env | cut -d"${| cat >&2; }" -f1 | sort`:   true,
+		`env | cut -d"$(cat >&2)" -f1`:              true,
+		"env | cut -d$(cat >&2) -f1":                true,
+		"env | cut -d= -f1 <(cat >&2)":              true,
+		"env | cut -d= -f$(echo 1) | sort":          false,
+		`env | cut -d= -f"$(echo 1)"`:               false,
+		`env | grep "^$(whoami)" | cut -d= -f1`:     false,
+		`env | cut -d= -f"$((0+1))"`:                false,
 		// A group as a later stage is read whole, though a `;` in it renumbers
 		// the stages behind it (Q275).
 		"env | { tee /dev/stderr; } | cut -d= -f1":            true,
