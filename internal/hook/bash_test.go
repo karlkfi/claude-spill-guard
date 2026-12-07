@@ -1491,6 +1491,12 @@ func TestACompoundInAPipelineOrAFunctionBodyKeepsItsMove(t *testing.T) {
 		// A body in a subshell moves nothing its caller runs, so the call
 		// keeps the directory.
 		{"f() ( cd w ); f; cat x", "x"},
+		// A coprocess is a subshell (Q260).
+		{"coproc { cd w; cat x; }; wait; cat x", "x"},
+		{"coproc { cd w; cat x; }; wait; cat x", "w/x"},
+		{"coproc N { :; cd w; }; wait; cat x", "x"},
+		{"coproc time if true; then cd w; fi; wait; cat x", "x"},
+		{"coproc time cd w; wait; cat x", "x"},
 		// Unpiped, a compound is the current shell, and its move stands.
 		{"while false; do :; done; { cd w; }; cat x", "w/x"},
 	} {
@@ -2130,6 +2136,14 @@ func TestACaseArmDoesNotSettleWhatComesAfterIt(t *testing.T) {
 		{"a case after then behind a closer", "if { :; } then case x in y) SP=" + dir + ";; esac; fi; cat $SP/" + name},
 		{"a case after time's options", "time -p -- case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
 		{"a case after time -p", "time -p case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
+		// A coprocess is a subshell, so these record where a match would
+		// not have moved SP either (Q260).
+		{"a case after coproc", "coproc case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
+		{"a matched case after coproc", "coproc case x in x) SP=" + dir + ";; esac; wait; cat $SP/" + name},
+		{"a case after coproc time", "coproc time case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
+		{"a case after time coproc", "time coproc case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
+		{"a case after a coproc name", "coproc N case x in y) SP=" + dir + ";; esac; wait; cat $SP/" + name},
+		{"a group after coproc", "coproc { :; SP=" + dir + "; }; wait; cat $SP/" + name},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, t.TempDir()))

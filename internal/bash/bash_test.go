@@ -100,6 +100,18 @@ func TestSegmentsMarksACaseArm(t *testing.T) {
 			[]bool{false, false, false}},
 		{"so does one out of order", "time -- -p case in; (cd /tmp); P=1",
 			[]bool{false, false, false}},
+		// bash and zsh read the word after `coproc` in command position, and
+		// bash's NAME before a compound (Q260).
+		{"after coproc", "coproc case q in r) P=1;; esac; cat f",
+			[]bool{false, true, false, false}},
+		{"after coproc's name", "coproc N case q in r) P=1;; esac; cat f",
+			[]bool{false, true, false, false}},
+		{"after coproc time", "coproc time case q in r) P=1;; esac; cat f",
+			[]bool{false, true, false, false}},
+		{"a quoted coproc is no keyword", "'coproc' case in; (cd /tmp); P=1",
+			[]bool{false, false, false}},
+		{"nor is a word after a name before a plain one", "coproc N echo case in; (cd /tmp); P=1",
+			[]bool{false, false, false}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			segs, err := Segments(tc.in)
@@ -570,6 +582,13 @@ func TestSegmentsNumbersTheShellsASegmentRunsIn(t *testing.T) {
 			[]want{{[]int{1}, false}, {nil, false}, {nil, false}}},
 		{"a function body in parens", "f() ( cd w ); cat x",
 			[]want{{[]int{1, 2}, false}, {nil, false}}},
+		// A coprocess is a subshell in bash and zsh both (Q260).
+		{"a coprocess group", "coproc { cd w; cat x; }; cat x",
+			[]want{{[]int{1}, false}, {[]int{1}, false}, {nil, false}, {nil, false}}},
+		{"a named one", "coproc N { cd w; }; cat x",
+			[]want{{[]int{1}, false}, {nil, false}, {nil, false}}},
+		{"one behind time", "coproc time if true; then cd w; fi; cat x",
+			[]want{{[]int{1}, false}, {[]int{1}, false}, {nil, false}, {nil, false}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			segs, err := Segments(tc.in)
@@ -583,6 +602,36 @@ func TestSegmentsNumbersTheShellsASegmentRunsIn(t *testing.T) {
 				if !slices.Equal(segs[i].Shells, w.shells) || segs[i].Forked != w.forked {
 					t.Errorf("segment %d %q: Shells, Forked = %v, %v, want %v, %v",
 						i, segs[i].Tokens, segs[i].Shells, segs[i].Forked, w.shells, w.forked)
+				}
+			}
+		})
+	}
+}
+
+// An assignment in a coprocess is the coprocess's, driven on bash 5.3.15 and
+// zsh 5.9: `SP=.; coproc { :; SP=w; }; wait; echo $SP` prints `.` in both.
+// The unpiped group beside them is the current shell, where it persists.
+func TestACoprocessKeepsItsAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want []bool
+	}{
+		{"coproc { :; P=1; }; cat f", []bool{false, false, true, true}},
+		{"coproc N { :; P=1; }; cat f", []bool{false, false, true, true}},
+		{"coproc case q in q) :; P=1;; esac; cat f", []bool{false, false, false, true, true}},
+		{"{ :; P=1; }; cat f", []bool{true, true, true, true}},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			segs, err := Segments(tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(segs) != len(tc.want) {
+				t.Fatalf("got %d segments, want %d: %+v", len(segs), len(tc.want), segs)
+			}
+			for i, want := range tc.want {
+				if segs[i].Persists != want {
+					t.Errorf("segment %d %q: Persists = %v, want %v", i, segs[i].Tokens, segs[i].Persists, want)
 				}
 			}
 		})

@@ -105,8 +105,8 @@ type Segment struct {
 	// Persists is true only when a variable assignment in this segment
 	// survives into later commands of the same string: at paren depth 0 (not a
 	// subshell -- `(f=x); cat $f` does not set f), not a pipeline stage (each
-	// side of `|` runs in a subshell), and not backgrounded (`f=x & …` assigns
-	// in the background copy only).
+	// side of `|` runs in a subshell), not backgrounded (`f=x & …` assigns
+	// in the background copy only), and not in a coprocess.
 	Persists bool
 	// Conditional is the operator this segment is reached through when it is
 	// `&&` or `||`, and empty otherwise: whether bash ran the segment turns on
@@ -433,6 +433,10 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		lastClose   bool
 		compoundPos = true
 		fnNames     = map[int]string{}
+		// Whether an unquoted `coproc` in command position is still waiting
+		// for the compound it runs, and the scopes such compounds opened.
+		coproc       bool
+		coprocShells = map[int]bool{}
 		// Where fd 1 and fd 2 point for the segment being read, and the
 		// subshells open at this point -- the segment each began at, or -1
 		// for a process substitution -- with those just closed, which the
@@ -459,6 +463,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		shells = append(shells, opened)
 		prevSep, lead = "(", "("
 		compoundPos = true
+		coproc = false
 	}
 	for i := 0; i < len(tokens); {
 		t := tokens[i]
@@ -638,6 +643,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			}
 			prevSep, lead = t, t
 			compoundPos = true
+			coproc = false
 			i++
 			continue
 		}
@@ -732,33 +738,44 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			}
 			if closer, ok := compoundClosers[t]; ok {
 				c := compound{closer: closer, first: len(segs), depth: len(shells)}
-				if fn != "" || isPipe(lead) {
-					// A function body, or a later pipeline stage, which is the
-					// subshell itself: the segment it opens is no stage of its
-					// own.
+				if fn != "" || isPipe(lead) || coproc {
+					// A function body, a later pipeline stage or a coprocess,
+					// which is the subshell itself: the segment it opens is no
+					// stage of its own.
 					opened++
 					shells = append(shells, opened)
 					c.scope = opened
 					if fn != "" {
 						fnNames[opened] = fn
 					}
+					coprocShells[opened] = coproc
 				}
 				frames = append(frames, c)
 				lead = ""
+				coproc = false
 			} else if f := len(frames); f > 0 && frames[f-1].closer == t {
 				c := frames[f-1]
 				frames = frames[:f-1]
 				if j := slices.Index(shells, c.scope); c.scope != 0 && j >= 0 {
 					shells = shells[:j]
-					lastClose = lastClose || fnNames[c.scope] == ""
+					lastClose = lastClose || fnNames[c.scope] == "" && !coprocShells[c.scope]
 				} else if c.scope == 0 {
 					closed = append(closed, c)
 				}
 			}
 			fn = ""
 			compoundPos = leadingWords[t]
+		} else if compoundPos && quotedFrom[i] == NotQuoted && !inPattern(clauses) &&
+			(t == "coproc" && !coproc || coproc && coprocName(cur, curQF, tokens, quotedFrom, i)) {
+			// bash and zsh run what follows `coproc` in a subshell, and bash
+			// takes a NAME ahead of a compound; command position holds across
+			// both. Upstream's compound tracker has neither, where its
+			// _command_position reads `coproc` and a name before `{` (Q260).
+			fn = ""
+			coproc = true
 		} else {
 			fn = ""
+			coproc = false
 			compoundPos = compoundPos && continuesTime(cur, curQF, t, quotedFrom[i])
 		}
 		cur = append(cur, t)
@@ -789,6 +806,11 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		shells := segs[k].Shells
 		if n := len(shells); n > 0 {
 			segs[k].Function = fnNames[shells[n-1]]
+		}
+		// A coprocess's assignments stay in it.
+		// TODO(Q281): so do a piped or backgrounded compound's, which persist here.
+		if slices.ContainsFunc(shells, func(s int) bool { return coprocShells[s] }) {
+			segs[k].Persists = false
 		}
 		for n := len(shells) - 1; n >= 0 && segs[k].Body == ""; n-- {
 			segs[k].Body = fnNames[shells[n]]
@@ -832,6 +854,18 @@ func continuesTime(cur []string, curQF []int, word string, wordQF int) bool {
 		}
 	}
 	return false
+}
+
+// coprocName is whether tokens[i] is the NAME bash reads between a `coproc`
+// ending cur and the compound command after it: `coproc NAME { … }`.
+func coprocName(cur []string, curQF []int, tokens []string, quotedFrom []int, i int) bool {
+	n := len(cur)
+	if n == 0 || cur[n-1] != "coproc" || curQF[n-1] != NotQuoted ||
+		i+1 >= len(tokens) || quotedFrom[i+1] != NotQuoted {
+		return false
+	}
+	_, opens := compoundClosers[tokens[i+1]]
+	return opens
 }
 
 // trackCase advances the `case` clause states for one word token. The three
