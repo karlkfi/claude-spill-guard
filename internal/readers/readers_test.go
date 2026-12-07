@@ -280,6 +280,40 @@ func TestALongOptionPrefixIsReadAsTheFlag(t *testing.T) {
 	}
 }
 
+// The long spellings of a row's short flags, each beside its short control.
+// macOS awk ignores --source and -e and runs the file as program text, so the
+// awk arms over-scan there.
+func TestALongSpellingReadsAsItsShortFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		tokens []string
+		want   []string
+	}{
+		{"base64 -i", []string{"base64", "-i", "key"}, []string{"key"}},
+		{"base64 --input=", []string{"base64", "--input=key"}, []string{"key"}},
+		{"base64 --input", []string{"base64", "--input", "key"}, []string{"key"}},
+		{"base64 --in=", []string{"base64", "--in=key"}, []string{"key"}},
+		// macOS base64 resolves it; GNU's would refuse it as ambiguous.
+		{"base64 --i=", []string{"base64", "--i=key"}, []string{"key"}},
+		{"base64 -o is not read", []string{"base64", "-i", "in", "-o", "out"}, []string{"in"}},
+		{"base64 --output is not read", []string{"base64", "-i", "in", "--output", "out"}, []string{"in"}},
+		{"base64 --output= is not read", []string{"base64", "-i", "in", "--output=out"}, []string{"in"}},
+		{"awk -f", []string{"awk", "-f", "p.awk", "key"}, []string{"p.awk", "key"}},
+		{"awk --source=", []string{"awk", "--source=1", "key"}, []string{"key"}},
+		{"awk --source", []string{"awk", "--source", "1", "key"}, []string{"key"}},
+		{"awk --sou=", []string{"awk", "--sou=1", "key"}, []string{"key"}},
+		{"awk -e", []string{"awk", "-e", "1", "key"}, []string{"key"}},
+		{"gawk --source=", []string{"gawk", "--source=1", "key"}, []string{"key"}},
+		{"awk with no flag keeps its program", []string{"awk", "1", "key"}, []string{"key"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := Files(tc.tokens); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("Files(%q) = %q, want %q", tc.tokens, got, tc.want)
+			}
+		})
+	}
+}
+
 // A marked row resolves against longs alone, so a long flag the row acts on
 // and longs omits would never be reached by its own prefix, and an empty list
 // resolves nothing at all.
