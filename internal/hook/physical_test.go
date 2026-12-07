@@ -81,7 +81,11 @@ func TestADotDotAfterALinkThatDoesNotResolveOpensWhatBashOpens(t *testing.T) {
 			}
 		})
 	}
-	for _, command := range []string{"cat LOOP/../key.txt", "cat LOOP"} {
+	// A file named with a trailing slash is ENOTDIR to the open, as it is to
+	// bash, rather than the file. `cat F` is the control in the test above's
+	// shape: the slash is the only difference.
+	for _, command := range []string{"cat LOOP/../key.txt", "cat LOOP", "cat k/key.txt/",
+		"cat " + dir + "/k/key.txt/", "cat Z/../key.txt/"} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
 			deferred(t, code, stdout, stderr)

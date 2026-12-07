@@ -1209,23 +1209,27 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 // Everything through the last `..` is resolved and the rest is left to the
 // open, so a dangling or looping link at the end keeps the answer it had. When
 // the head itself does not resolve, the uncleaned path goes back unchanged and
-// the open meets the same error bash would.
+// the open meets the same error bash would. A trailing separator is kept for
+// the same reason: `cat file/` opens nothing, and the cleaned `file` would.
 func physical(p string) string {
 	p = filepath.FromSlash(p)
 	sep := string(filepath.Separator)
-	i := strings.LastIndex(p+sep, sep+".."+sep)
-	if i < 0 {
-		return filepath.Clean(p)
+	out := filepath.Clean(p)
+	if i := strings.LastIndex(p+sep, sep+".."+sep); i >= 0 {
+		head := p[:i+3]
+		if _, err := os.Stat(head); err != nil {
+			return p
+		}
+		real, err := filepath.EvalSymlinks(head)
+		if err != nil {
+			return p
+		}
+		out = filepath.Join(real, p[i+3:])
 	}
-	head, rest := p[:i+3], p[i+3:]
-	if _, err := os.Stat(head); err != nil {
-		return p
+	if strings.HasSuffix(p, sep) && !strings.HasSuffix(out, sep) {
+		out += sep
 	}
-	real, err := filepath.EvalSymlinks(head)
-	if err != nil {
-		return p
-	}
-	return filepath.Join(real, rest)
+	return out
 }
 
 // classifyCd is the port of upstream's classify_cd. It says what a cd-family
