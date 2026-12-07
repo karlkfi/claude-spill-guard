@@ -668,16 +668,20 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 		name    string
 		payload string
 		walks   bool
+		stall   string
 	}{
-		{"an env dump", bashCall(t, "env", dir), true},
-		{"a guarded Bash operand", bashCall(t, "cat "+name, dir), true},
+		{"an env dump", bashCall(t, "env", dir), true, refusedLabel},
+		{"a guarded Bash operand", bashCall(t, "cat "+name, dir), true, refusedLabel},
 		{"a guarded Read", `{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":` +
-			quote(t, filepath.Join(dir, name)) + `}}`, false},
+			quote(t, filepath.Join(dir, name)) + `}}`, false, ""},
 		{"a guarded @ token", `{"hook_event_name":"UserPromptSubmit","cwd":` + quote(t, dir) +
-			`,"prompt":` + quote(t, "see @"+name) + `}`, true},
-		{"an unfiltered recursive grep", bashCall(t, "grep -rn foo sub", dir), true},
+			`,"prompt":` + quote(t, "see @"+name) + `}`, true, refusedLabel},
+		{"an unfiltered recursive grep", bashCall(t, "grep -rn foo sub", dir), true, refusedLabel},
 		{"the Grep tool over a directory", grepToolCall(t, dir,
-			map[string]string{"pattern": "foo", "path": "sub", "output_mode": "content"}), false},
+			map[string]string{"pattern": "foo", "path": "sub", "output_mode": "content"}), false, ""},
+		{"a guarded Bash operand past a slow glob", bashCall(t, "cat sub/*.go; cat "+name, dir), true, globLabel},
+		{"a guarded Bash operand beside a slow glob", bashCall(t, "cat sub/*.go "+name, dir), true, globLabel},
+		{"an unfiltered recursive grep past a slow glob", bashCall(t, "cat sub/*.go; grep -rn foo sub", dir), true, globLabel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -697,15 +701,15 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 			}
 			if tc.walks {
 				arms["a walk that outlasts the deadline"] = func(stdout, stderr *bytes.Buffer) int {
-					ctx, pace, stalled := stallOn(refusedLabel, true)
+					ctx, pace, stalled := stallOn(tc.stall, true)
 					code := runPaced(ctx, pace, time.Now(), unhurried, strings.NewReader(tc.payload), stdout, stderr)
 					if !stalled.Load() {
-						t.Error("the walk never reached the refusal, so this arm stalled nothing")
+						t.Errorf("the walk never reached %s, so this arm stalled nothing", tc.stall)
 					}
 					return code
 				}
 				arms["a walk still running with the deadline an hour off"] = func(stdout, stderr *bytes.Buffer) int {
-					ctx, pace, stalled := stallOn(refusedLabel, false)
+					ctx, pace, stalled := stallOn(tc.stall, false)
 					var out, errs bytes.Buffer
 					done := make(chan int, 1)
 					go func() {
@@ -714,7 +718,7 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 					select {
 					case code := <-done:
 						if !stalled.Load() {
-							t.Error("the walk never reached the refusal, so this arm stalled nothing")
+							t.Errorf("the walk never reached %s, so this arm stalled nothing", tc.stall)
 						}
 						stdout.Write(out.Bytes())
 						stderr.Write(errs.Bytes())
@@ -826,16 +830,16 @@ func TestAnOverrideDowngradesARefusalTheBudgetRanOutOn(t *testing.T) {
 	}
 }
 
-// cutAtCollected runs the hook with the walk stalled as it collects its nth
-// buffer, under a budget that leaves the walk one second and the scan of what
+// cutAt runs the hook with the walk stalled the nth time pace hears label,
+// under a budget that leaves the walk one second and the scan of what
 // it had collected another, so the walk is cut by the clock rather than by the
 // test. stalled reports whether the walk got that far.
-func cutAtCollected(t *testing.T, nth int, payload string) (code int, stdout, stderr string, stalled bool) {
+func cutAt(t *testing.T, label string, nth int, payload string) (code int, stdout, stderr string, stalled bool) {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var seen atomic.Int32
 	pace := func(at string) {
-		if at == collectedLabel && seen.Add(1) == int32(nth) {
+		if at == label && seen.Add(1) == int32(nth) {
 			select {}
 		}
 	}
@@ -852,8 +856,10 @@ func cutAtCollected(t *testing.T, nth int, payload string) (code int, stdout, st
 // the call deferred.
 //
 // The overridden arm walks past its refusal, so the confirmation has to name
-// the key too. The clean arm is the control: the same cut over nothing a rule
-// matches still defers with the record it always wrote.
+// the key too. The last arm names the key after a glob and stalls the glob
+// instead, because a glob is walked once every literal is settled (Q277). The
+// clean arm is the control: the same cut over nothing a rule matches still
+// defers with the record it always wrote.
 func TestAWalkTheDeadlineCutsHasWhatItCollectedScanned(t *testing.T) {
 	dir, name := dotenv(t)
 	writeFile(t, dir, "key.log", "AWS_ACCESS_KEY_ID="+secret+"\n")
@@ -864,17 +870,23 @@ func TestAWalkTheDeadlineCutsHasWhatItCollectedScanned(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, payload, want string
+		glob                bool
 	}{
-		{"a Bash command", bashCall(t, "cat key.log slow.log", dir), "aws-access-key-id"},
-		{"a prompt", prompt("see @key.log @slow.log"), "aws-access-key-id"},
+		{"a Bash command", bashCall(t, "cat key.log slow.log", dir), "aws-access-key-id", false},
+		{"a prompt", prompt("see @key.log @slow.log"), "aws-access-key-id", false},
 		{"an overridden refusal", bashCall(t, "SPILL_GUARD_OVERRIDE='a fixture' cat key.log "+name+" slow.log", dir),
-			`"permissionDecision":"ask"`},
-		{"nothing a rule matches", bashCall(t, "cat clean.log slow.log", dir), ""},
+			`"permissionDecision":"ask"`, false},
+		{"a key named after a glob", bashCall(t, "cat s*.log; cat key.log", dir), "aws-access-key-id", true},
+		{"nothing a rule matches", bashCall(t, "cat clean.log slow.log", dir), "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, stdout, stderr, stalled := cutAtCollected(t, 3, tc.payload)
+			label, nth := collectedLabel, 3
+			if tc.glob {
+				label, nth = globLabel, 1
+			}
+			code, stdout, stderr, stalled := cutAt(t, label, nth, tc.payload)
 			if !stalled {
-				t.Fatal("the walk never collected a third buffer, so nothing here was cut")
+				t.Fatalf("the walk never reached %s %d times, so nothing here was cut", label, nth)
 			}
 			if tc.want == "" {
 				if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "did not finish inside its") {

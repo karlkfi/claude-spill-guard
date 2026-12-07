@@ -1506,8 +1506,10 @@ Where the budget leaves the walk less than a second, it gets the second, which c
 `TestARefusalOnItsShapeDoesNotWaitOnTheBudget` drives four arms over the five, with the guarded path taken on `Bash` and on `Read`, and holds each verdict to the unhurried one byte for byte.
 The arms are a spent budget, a deadline ahead of the walk, a walk stalled at the refusal it reached with the deadline ended there, and the same stall with the deadline an hour off; the last two run where the walk goes on past a refusal, which `Read` and the `Grep` tool do not.
 On the tree before the change every arm of the first two deferred.
+Three more cases put a guarded read or an unfiltered recursive grep after a glob, or beside one, and stall the walk as the glob begins rather than at the refusal; with the glob walked where it sits, all three defer at the deadline and wait out the far one (Q277).
 `TestAnOverrideDowngradesARefusalTheBudgetRanOutOn` takes the spent budget and the stall under an override, and `TestAWalkTheDeadlineOutlastsDefersWithARecord` stalls the walk before it reaches anything and wants the record.
 `TestAWalkTheDeadlineCutsHasWhatItCollectedScanned` stalls the walk as it collects a third buffer, with the key the second, on `Bash`, on a prompt and past an overridden refusal, and a clean arm still defers; leaving the collected buffers unscanned fails the three key arms, and so does giving the walk the whole budget, which leaves the scan none.
+A fourth key arm names the key after a glob and stalls the glob, and walking the glob where it sits fails it.
 Four mutations of the walk each fail one of them: deciding at the deadline rather than on reaching fails the far-deadline arm, dropping the refusal when the deadline cuts the walk fails the override's stall, a floor of zero fails the first two arms, and a walk with no deadline hangs until the test binary's timeout.
 
 The bound is what a walk needs, rather than a precaution, because one glob is enough to reach it.
@@ -1524,6 +1526,24 @@ Driven 2026-11-27 on built binaries, `PreToolUse` `Bash` with the home directory
 The first two columns were taken by the PR's reviewer on binaries built at `0fed400` and at the PR's first head, and the last on this tree.
 The harness kills the hook at 60 seconds and allows the call, so every cell past 60 is a call that crossed with nothing written, however its verdict reads here.
 `env` is refused before any glob is expanded, wherever it sits in the string, because the shape check reads each pass's segments ahead of their operands.
+
+The other two refusals a `Bash` walk makes sit among the operands, so they cannot be read ahead of them, and until Q277 a glob earlier in the string kept the walk from reaching them.
+Neither needs a glob walked: a guarded path is refused on its name, and a recursive grep on a `stat` of its own operand.
+So a glob is now walked only once every literal operand in the string has been settled, and a refusal among those literals is reached before any glob begins.
+A glob that is itself the guarded path or the directory, `cat .e*`, is still refused only once it has been walked, and the first refusal reached is the one the reason names, so a literal one now wins over a glob's.
+The same order hands the scan of a cut walk every literal file, so a key named after a slow glob blocks as one named before it does.
+The deferred walk carries the directory its own command ran in, because by then a later `cd` may have moved the tracker: judged at `/`, `grep -rn foo s* | tee dev/null | spill-guard filter; cd /` would read `tee dev/null` as `/dev/null`, which copies nothing, and allow what the same command over `sub` refuses.
+`TestAGlobOperandIsJudgedWhereItsCommandRan` holds the two together.
+Driven 2026-12-06 on built binaries, `PreToolUse` `Bash` with the home directory as `cwd`, one run each, `<d>` a scratch directory holding a `.env` and a `sub/`:
+
+| Command | `main` at `a2ebf66` | this change |
+|---|---|---|
+| `cat ~/*/*/*/*/*/*/*.zzqq` | 44.01s, record | 44.03s, record |
+| `cat ~/*/*/*/*/*/*/*.zzqq; cat <d>/.env` | 44.03s, record | 0.03s, deny |
+| `cat ~/*/*/*/*/*/*/*.zzqq <d>/.env` | 44.01s, record | 0.02s, deny |
+| `cat ~/*/*/*/*/*/*/*.zzqq; grep -r AKIA <d>/sub` | 44.01s, record | 0.03s, deny |
+
+The first row is the control that the glob outlasts the walk's deadline on this machine; the same glob one level shallower finished on `main` in 31.03s, and a re-drive should check that row before reading the others.
 
 Timed the same day by replaying this machine's transcripts through `bashTargets` and `promptTargets` against today's filesystem, from each entry's recorded `cwd` where it still exists, real walks are far shorter: 211,428 `Bash` commands took 123.5µs at the median, 7.07ms at p99.9 and 408ms at worst, and 25,868 prompts took 393µs at worst.
 The filesystem is today's, not the one each command met, and 192,390 transcript entries were skipped because their `cwd` is gone, so that bounds the replayed population and says nothing about a glob nobody has typed yet.

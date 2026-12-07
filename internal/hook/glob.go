@@ -117,12 +117,23 @@ func altersGlobbing(raw, sub []string, quotedFrom []int) bool {
 // on the record instead. qualified says the command text carries a `(`
 // glued to a word, which only zsh reads, as a glob qualifier.
 func expand(operand, cwd string, cwdUnknown, globsAltered, qualified bool) ([]string, error) {
-	path, err := resolve(operand, cwd, cwdUnknown)
+	path, glob, err := expansion(operand, cwd, cwdUnknown, globsAltered, qualified)
 	if err != nil || path == "" {
 		return nil, err
 	}
-	if !isGlob(operand) {
+	if !glob {
 		return []string{path}, nil
+	}
+	return globbed(path)
+}
+
+// expansion is everything expand settles without reading a directory: the
+// resolved path, whether it is still a pattern to walk, and every refusal.
+// bash.go walks the pattern only once every literal in the string is settled.
+func expansion(operand, cwd string, cwdUnknown, globsAltered, qualified bool) (string, bool, error) {
+	path, err := resolve(operand, cwd, cwdUnknown)
+	if err != nil || path == "" || !isGlob(operand) {
+		return path, false, err
 	}
 	// Ahead of the options, because a shell that is not bash does not have
 	// them: blaming a `shopt` for a set zsh computed another way names the
@@ -141,32 +152,37 @@ func expand(operand, cwd string, cwdUnknown, globsAltered, qualified bool) ([]st
 		sh := toolShell()
 		switch {
 		case sh == "":
-			return nil, errors.New("a file operand is a glob and nothing on this " +
+			return "", false, errors.New("a file operand is a glob and nothing on this " +
 				"machine names bash as the Bash tool's shell, so which files this " +
 				"command would read is not settled here")
 		case !toolShellIsZsh():
-			return nil, fmt.Errorf("a file operand is a glob and the Bash tool's "+
+			return "", false, fmt.Errorf("a file operand is a glob and the Bash tool's "+
 				"shell is %q rather than bash, which expands one differently, so "+
 				"which files this command would read is not settled here", sh)
 		case strings.Contains(operand, "**"):
-			return nil, fmt.Errorf("a file operand is a `**` glob and the Bash "+
+			return "", false, fmt.Errorf("a file operand is a `**` glob and the Bash "+
 				"tool's shell is %q, which recurses one where bash does not, so "+
 				"which files this command would read is not settled here", sh)
 		case qualified:
-			return nil, fmt.Errorf("a file operand is a glob and the Bash tool's "+
+			return "", false, fmt.Errorf("a file operand is a glob and the Bash tool's "+
 				"shell is %q, which reads a `(` against a word as a glob qualifier "+
 				"that can add files, so which files this command would read is not "+
 				"settled here", sh)
 		}
 	}
 	if globsAltered {
-		return nil, errors.New("a file operand is a glob and an earlier command " +
+		return "", false, errors.New("a file operand is a glob and an earlier command " +
 			"changes how the shell expands one, so which files it names is not " +
 			"settled here")
 	}
 	if !expandable(operand) {
-		return nil, errCannotExpand
+		return "", false, errCannotExpand
 	}
+	return path, true, nil
+}
+
+// globbed walks a pattern expansion settled.
+func globbed(path string) ([]string, error) {
 	files, err := globFiles(path)
 	if err != nil {
 		return nil, err

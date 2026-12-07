@@ -95,20 +95,23 @@ const walkFloor = time.Second
 // the shipped set was measured at once us-ssn shipped, smallest buffer first.
 const scanReserve = time.Second
 
-// What pace hears as the walk starts, each time it collects a buffer, and when
-// it reaches a refusal, which are the points inside the walk a test can stop it
-// at.
+// What pace hears as the walk starts, each time it collects a buffer, when it
+// reaches a refusal, and before it expands a glob, which are the points inside
+// the walk a test can stop it at. The last is where a walk is slow in practice.
 const (
 	walkLabel      = "<walk>"
 	collectedLabel = "<collected>"
 	refusedLabel   = "<refused>"
+	globLabel      = "<glob>"
 )
 
 // A reach is what a walk tells its caller before it returns: each buffer as it
-// is collected, and each refusal as it is reached. A nil reach hears nothing.
+// is collected, each refusal as it is reached, and each glob as it starts to
+// expand. A nil reach hears nothing.
 type reach struct {
 	collect func(target)
 	refuse  func(error)
+	glob    func()
 }
 
 func (r *reach) collected(t target) {
@@ -120,6 +123,12 @@ func (r *reach) collected(t target) {
 func (r *reach) refused(err error) {
 	if r != nil && r.refuse != nil {
 		r.refuse(err)
+	}
+}
+
+func (r *reach) globbing() {
+	if r != nil && r.glob != nil {
+		r.glob()
 	}
 }
 
@@ -161,6 +170,7 @@ func walk(ctx context.Context, pace func(label string), call payload, event Even
 					pace(refusedLabel)
 				}
 			},
+			glob: func() { pace(globLabel) },
 		})
 		done <- walked{buffers, gap}
 	}()
