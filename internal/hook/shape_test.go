@@ -219,6 +219,9 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"env | grep -f <(cat >&2) | cut -d= -f1":      true,
 		"env | grep -f <(cat 1<>o.log) | cut -d= -f1": true,
 		"env | grep -f <(echo n) | cut -d= -f1":       false,
+		// Refused on a target the lexer reads as `>`, not on the body; pinned
+		// so a change to how `> >(` lexes cannot allow it unseen (Q279).
+		"env > >(cat >&2) | cut -d= -f1": true,
 		// A group as a later stage is read whole, though a `;` in it renumbers
 		// the stages behind it (Q275).
 		"env | { tee /dev/stderr; } | cut -d= -f1":            true,

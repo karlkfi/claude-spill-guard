@@ -203,6 +203,19 @@ func TestAReadCopiedAroundTheFilterByAGroupIsRefused(t *testing.T) {
 	}
 }
 
+// Refused on a target the lexer reads as `>` rather than on the `>(…)` body,
+// as the `env` twin is; pinned for the same reason (Q279).
+func TestAReadIntoAProcessSubstitutionIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	code, stdout, stderr := drive(t, bashCall(t, "cat "+name+" > >(cat >&2) | cut -d= -f1", dir))
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if reason := reasonOf(t, stdout); !strings.Contains(reason, "a dotenv file") {
+		t.Errorf("the reason does not name the class: %q", reason)
+	}
+}
+
 // A copy to a file leaves the class behind it, absolute or relative: a later
 // `cat copy.txt` is not a guarded path, and its contents match no rule (Q272).
 func TestAReadCopiedToAFileIsRefused(t *testing.T) {
