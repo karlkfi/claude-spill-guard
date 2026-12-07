@@ -28,8 +28,8 @@
 //     `cp inside outside` is an offender upstream and not a spill here: the
 //     bytes land in a file, not in the model's context. The `unlink` alias
 //     goes with rm.
-//   - `sort -o OUT`, `sort --output OUT` and `base64 -o OUT` move out of their
-//     row's fileFlags and into its consume list. The flag names a file the
+//   - `sort -o OUT`, `base64 -o OUT` and the `--output OUT` of each move out
+//     of their row's fileFlags and into its consume list. The flag names a file the
 //     command writes, so it is not an operand -- but deleting the entry is the
 //     wrong edit, and a test caught it: an unknown flag is assumed to take no
 //     argument, so OUT then falls through as a positional and lands in the
@@ -125,18 +125,20 @@ var specs = map[string]spec{
 	"awk": {
 		prefixes:        true,
 		longs:           []string{"--assign", "--bignum", "--characters-as-bytes", "--copyright", "--csv", "--debug", "--dump-variables", "--exec", "--field-separator", "--file", "--gen-pot", "--help", "--include", "--lint", "--lint-old", "--load", "--no-optimize", "--non-decimal-data", "--optimize", "--posix", "--pretty-print", "--profile", "--re-interval", "--sandbox", "--source", "--trace", "--traditional", "--use-lc-numeric", "--version"},
-		consume:         map[string]int{"--assign": 1, "--field-separator": 1, "-F": 1, "-v": 1},
+		consume:         map[string]int{"--assign": 1, "--field-separator": 1, "--source": 1, "-F": 1, "-e": 1, "-v": 1},
 		fileFlags:       map[string]flagFiles{"--file": {1, []int{0}}, "-f": {1, []int{0}}},
 		prog:            1,
-		suppressProg:    []string{"-f", "--file"},
+		suppressProg:    []string{"-f", "--file", "-e", "--source"},
 		skipAssignments: true,
 		firstOutput:     -1,
 	},
+	// --ignore-garbage is GNU's and is left out of longs: with it there, `--i`
+	// is ambiguous and reads nothing, where macOS base64 takes it for --input.
 	"base64": {
 		prefixes:    true,
-		longs:       []string{"--break", "--decode", "--help", "--ignore-garbage", "--input", "--output", "--version", "--wrap"},
-		consume:     map[string]int{"--wrap": 1, "-b": 1, "-o": 1, "-w": 1},
-		fileFlags:   map[string]flagFiles{"-i": {1, []int{0}}},
+		longs:       []string{"--break", "--decode", "--help", "--input", "--output", "--version", "--wrap"},
+		consume:     map[string]int{"--output": 1, "--wrap": 1, "-b": 1, "-o": 1, "-w": 1},
+		fileFlags:   map[string]flagFiles{"--input": {1, []int{0}}, "-i": {1, []int{0}}},
 		firstOutput: -1,
 	},
 	// GNU's base64, which Homebrew installs as gbase64. The row above is BSD's
