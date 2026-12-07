@@ -160,7 +160,7 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 	}
 	end, outer := enclosing(segments, i)
 	if outer == nil {
-		view, last := pipelineFrom(segments, i)
+		view, last := pipelineFrom(segments[:end], i)
 		return last == 0 || copiedAround(view, 0, last, "", true, true) ||
 			bodiesAround(view, 0, len(view)-1, false)
 	}
@@ -184,7 +184,9 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 // segments from there on led by one standing for that shell as a stage: the
 // command a substitution interrupted, a compound's closer, or a stand-in
 // carrying its pipe number for a `( … )`, which has neither. outer is nil for
-// a segment in no shell.
+// a segment in no shell, and for one in a substitution body, which is judged
+// inside the body: what its command does with the words -- print them, assign
+// them, name them in an error on stderr -- is not something the walk reads.
 //
 // The closer of `{ env; } | cut` is inside the group's shell and the closer
 // of `true | { env; } | cut` is outside it, so both places are looked at.
@@ -199,15 +201,8 @@ func enclosing(segments []bash.Segment, i int) (end int, outer []bash.Segment) {
 		slices.Equal(segments[end].Shells[:n], shells) {
 		end++
 	}
-	// A substitution's output becomes the words or a file of the command it
-	// interrupted, which bash.Segments puts after its bodies, so that
-	// command is the stage to judge.
 	if segments[i].Substitution == shells[n-1] {
-		for host := end; host < len(segments); host++ {
-			if slices.Equal(segments[host].Shells, shells[:n-1]) {
-				return end, segments[host:]
-			}
-		}
+		return end, nil
 	}
 	switch {
 	case end-1 > i && closes(segments[end-1]) && len(segments[end-1].Shells) == n:

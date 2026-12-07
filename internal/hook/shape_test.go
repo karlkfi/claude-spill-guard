@@ -308,16 +308,16 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"env |\n\ntee /dev/stderr | cut -d= -f1":    true,
 		"{ env\ntee /dev/stderr; } | cut -d= -f1":   false,
 		"env |\ncut -d= -f1":                        false,
-		// A substitution's output reaches the command it interrupted. The
-		// careful forms of `echo $(env)` are still refused, by the body's own
-		// pass (Q290).
+		// A body is judged inside its substitution, whatever the command it
+		// interrupted does with the words, so `cat <( env ) | cut` is refused
+		// as `echo $( env ) | cut` is (Q290).
 		"{ echo $( env ) | tee /dev/stderr; } | cut -d= -f1":    true,
 		"echo $( env ) | tee /dev/stderr | cut -d= -f1":         true,
 		"echo $(true) $( env ) | tee /dev/stderr | cut -d= -f1": true,
 		"echo $( env )": true,
 		"cat <( env ) | tee /dev/stderr | cut -d= -f1": true,
 		"cat <( env )":                  true,
-		"cat <( env ) | cut -d= -f1":    false,
+		"cat <( env ) | cut -d= -f1":    true,
 		"( env ) | cut $(echo -d=) -f1": false,
 		"{ echo $( env | cut -d= -f1 ) | tee /dev/stderr; } | cut -d= -f1": false,
 	} {
