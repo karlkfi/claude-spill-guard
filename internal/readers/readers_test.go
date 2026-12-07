@@ -2,6 +2,8 @@ package readers
 
 import (
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -233,5 +235,78 @@ func TestEveryIndirectCommandHasARow(t *testing.T) {
 					"consume, so splitArgs never records it as seen", name, flag)
 			}
 		}
+	}
+}
+
+// getopt_long takes any unique prefix of a long option, so these are the flags
+// they abbreviate (Q273). Before the prefix read each one was an unknown flag
+// taking no value: the list and the program file went unread, and `--fil`
+// left sed's and awk's program as the first positional, so the file after it
+// was taken for the script.
+func TestALongOptionPrefixIsReadAsTheFlag(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		tokens   []string
+		files    []string
+		indirect []string
+	}{
+		{"sort --files0=", []string{"sort", "--files0=list"}, []string{"list"}, []string{"--files0-from"}},
+		{"gsort --files0-f", []string{"gsort", "--files0-f", "list"}, []string{"list"}, []string{"--files0-from"}},
+		{"gwc --files0=", []string{"gwc", "--files0=list"}, []string{"list"}, []string{"--files0-from"}},
+		{"file --files-f=", []string{"file", "--files-f=list"}, []string{"list"}, []string{"--files-from"}},
+		{"sed --fil=", []string{"sed", "--fil=s.sed", "key"}, []string{"s.sed", "key"}, nil},
+		{"awk --fil=", []string{"awk", "--fil=p.awk", "key"}, []string{"p.awk", "key"}, nil},
+		{"a consumed flag's value is not an operand", []string{"sed", "--expr", "p", "--expr", "q", "key"}, []string{"key"}, nil},
+		{"an exact name wins over a longer one", []string{"file", "--exclude", "x", "key"}, []string{"key"}, nil},
+		// Ambiguous between --files0-from and --field-separator: gsort
+		// refuses it, so nothing is resolved and nothing is read.
+		{"an ambiguous prefix is not resolved", []string{"sort", "--fi=list", "in"}, []string{"in"}, nil},
+		// --count as well as --check-chars, which only the tool's full list
+		// knows; read as the second, it would take F for its value.
+		{"ambiguous among flags the row does not act on", []string{"uniq", "--c", "F"}, []string{"F"}, nil},
+		// jq takes no prefix, and --slurp is its own flag rather than
+		// --slurpfile, which would take `.` and a.json and leave b.json as
+		// the program.
+		{"jq's --slurp is not --slurpfile", []string{"jq", "--slurp", ".", "a.json", "b.json"}, []string{"a.json", "b.json"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, _ := Files(tc.tokens); !reflect.DeepEqual(got, tc.files) {
+				t.Errorf("Files(%q) = %q, want %q", tc.tokens, got, tc.files)
+			}
+			if got := Indirect(tc.tokens); !reflect.DeepEqual(got, tc.indirect) {
+				t.Errorf("Indirect(%q) = %q, want %q", tc.tokens, got, tc.indirect)
+			}
+		})
+	}
+}
+
+// A marked row resolves against longs alone, so a long flag the row acts on
+// and longs omits would never be reached by its own prefix, and an empty list
+// resolves nothing at all.
+func TestEveryPrefixRowListsItsOwnLongFlags(t *testing.T) {
+	marked := 0
+	for name, s := range specs {
+		if !s.prefixes {
+			if len(s.longs) != 0 {
+				t.Errorf("%q lists longs and is not marked prefixes, so they are read by nothing", name)
+			}
+			continue
+		}
+		marked++
+		var own []string
+		for k := range s.consume {
+			own = append(own, k)
+		}
+		for k := range s.fileFlags {
+			own = append(own, k)
+		}
+		for _, k := range own {
+			if strings.HasPrefix(k, "--") && !slices.Contains(s.longs, k) {
+				t.Errorf("%q acts on %q and its longs do not list it", name, k)
+			}
+		}
+	}
+	if marked == 0 {
+		t.Fatal("no row is marked prefixes, so this asserts nothing")
 	}
 }

@@ -92,6 +92,19 @@ type spec struct {
 	// suppressProg names the flags that move the program elsewhere. With any
 	// of them present, prog drops to 0 and the first positional is a file.
 	suppressProg []string
+	// prefixes says the command reads long options with getopt_long, which
+	// takes any unique prefix: `--files0` is `--files0-from`. jq does not, and
+	// its `--slurp` is a prefix of the `--slurpfile` this row knows. The GNU
+	// tool decides it: macOS cut, diff, sed and awk reject or ignore a prefix,
+	// so resolving one there over-scans a call that reads nothing, which is
+	// the direction `sed -i` takes in the package comment. grep is not marked:
+	// internal/hook/grep.go reads its options against grep's own table.
+	prefixes bool
+	// longs is every long option the tool takes, GNU's and macOS's, from each
+	// one's --help where installed and GNU's manual for sed, gawk and diff. A
+	// prefix is resolved against all of them, so an exact name wins and an
+	// ambiguous one stays ambiguous: grep's `--binary` is not `--binary-files`.
+	longs []string
 	// skipAssignments drops `VAR=value` positionals, which awk takes as
 	// variable assignments between file operands.
 	skipAssignments bool
@@ -110,6 +123,8 @@ type spec struct {
 // what upstream carries that this does not, and why.
 var specs = map[string]spec{
 	"awk": {
+		prefixes:        true,
+		longs:           []string{"--assign", "--bignum", "--characters-as-bytes", "--copyright", "--csv", "--debug", "--dump-variables", "--exec", "--field-separator", "--file", "--gen-pot", "--help", "--include", "--lint", "--lint-old", "--load", "--no-optimize", "--non-decimal-data", "--optimize", "--posix", "--pretty-print", "--profile", "--re-interval", "--sandbox", "--source", "--trace", "--traditional", "--use-lc-numeric", "--version"},
 		consume:         map[string]int{"--assign": 1, "--field-separator": 1, "-F": 1, "-v": 1},
 		fileFlags:       map[string]flagFiles{"--file": {1, []int{0}}, "-f": {1, []int{0}}},
 		prog:            1,
@@ -118,6 +133,8 @@ var specs = map[string]spec{
 		firstOutput:     -1,
 	},
 	"base64": {
+		prefixes:    true,
+		longs:       []string{"--break", "--decode", "--help", "--ignore-garbage", "--input", "--output", "--version", "--wrap"},
 		consume:     map[string]int{"--wrap": 1, "-b": 1, "-o": 1, "-w": 1},
 		fileFlags:   map[string]flagFiles{"-i": {1, []int{0}}},
 		firstOutput: -1,
@@ -127,6 +144,8 @@ var specs = map[string]spec{
 	// --ignore-garbage and takes nothing, so `gbase64 -i -w0 f` read under it
 	// takes -w0 for a file.
 	"gbase64": {
+		prefixes:    true,
+		longs:       []string{"--decode", "--help", "--ignore-garbage", "--version", "--wrap"},
 		consume:     map[string]int{"--wrap": 1, "-w": 1},
 		firstOutput: -1,
 	},
@@ -134,15 +153,21 @@ var specs = map[string]spec{
 		firstOutput: -1,
 	},
 	"cut": {
+		prefixes:    true,
+		longs:       []string{"--bytes", "--characters", "--complement", "--delimiter", "--fields", "--help", "--no-partial", "--only-delimited", "--output-delimiter", "--version", "--whitespace-delimited", "--zero-terminated"},
 		consume:     map[string]int{"--bytes": 1, "--characters": 1, "--delimiter": 1, "--fields": 1, "--output-delimiter": 1, "-b": 1, "-c": 1, "-d": 1, "-f": 1},
 		firstOutput: -1,
 	},
 	"diff": {
+		prefixes:    true,
+		longs:       []string{"--binary", "--brief", "--changed-group-format", "--color", "--context", "--ed", "--exclude", "--exclude-from", "--expand-tabs", "--forward-ed", "--from-file", "--group-format", "--help", "--horizon-lines", "--ifdef", "--ignore-all-space", "--ignore-blank-lines", "--ignore-case", "--ignore-file-name-case", "--ignore-matching-lines", "--ignore-space-change", "--ignore-tab-expansion", "--ignore-trailing-space", "--initial-tab", "--label", "--left-column", "--line-format", "--minimal", "--new-file", "--new-group-format", "--new-line-format", "--no-dereference", "--no-ignore-case", "--no-ignore-file-name-case", "--normal", "--old-group-format", "--old-line-format", "--paginate", "--palette", "--rcs", "--recursive", "--report-identical-files", "--show-c-function", "--show-function-line", "--side-by-side", "--speed-large-files", "--starting-file", "--strip-trailing-cr", "--suppress-blank-empty", "--suppress-common-lines", "--tabsize", "--text", "--to-file", "--unchanged-group-format", "--unchanged-line-format", "--unidirectional-new-file", "--unified", "--version", "--width"},
 		consume:     map[string]int{"--changed-group-format": 1, "--context": 1, "--exclude": 1, "--exclude-from": 1, "--group-format": 1, "--horizon-lines": 1, "--ifdef": 1, "--ignore-matching-lines": 1, "--label": 1, "--line-format": 1, "--new-group-format": 1, "--new-line-format": 1, "--old-group-format": 1, "--old-line-format": 1, "--show-function-line": 1, "--starting-file": 1, "--tabsize": 1, "--unchanged-group-format": 1, "--unchanged-line-format": 1, "--unified": 1, "--width": 1, "-C": 1, "-D": 1, "-F": 1, "-I": 1, "-L": 1, "-S": 1, "-U": 1, "-W": 1, "-X": 1, "-x": 1},
 		fileFlags:   map[string]flagFiles{"--from-file": {1, []int{0}}, "--to-file": {1, []int{0}}},
 		firstOutput: -1,
 	},
 	"file": {
+		prefixes:    true,
+		longs:       []string{"--brief", "--checking-printout", "--compile", "--debug", "--dereference", "--exclude", "--exclude-quiet", "--extension", "--files-from", "--help", "--keep-going", "--list", "--magic-file", "--mime", "--mime-encoding", "--mime-type", "--no-buffer", "--no-dereference", "--no-pad", "--no-sandbox", "--parameter", "--preserve-date", "--print0", "--raw", "--separator", "--special-files", "--uncompress", "--uncompress-noreport", "--version"},
 		consume:     map[string]int{"--exclude": 1, "--exclude-quiet": 1, "--magic-file": 1, "--parameter": 1, "--separator": 1, "-F": 1, "-P": 1, "-e": 1, "-m": 1},
 		fileFlags:   map[string]flagFiles{"--files-from": {1, []int{0}}, "-f": {1, []int{0}}},
 		firstOutput: -1,
@@ -155,6 +180,8 @@ var specs = map[string]spec{
 		firstOutput:  -1,
 	},
 	"head": {
+		prefixes:    true,
+		longs:       []string{"--bytes", "--help", "--lines", "--quiet", "--silent", "--verbose", "--version", "--zero-terminated"},
 		consume:     map[string]int{"--bytes": 1, "--lines": 1, "-c": 1, "-n": 1},
 		firstOutput: -1,
 	},
@@ -188,6 +215,8 @@ var specs = map[string]spec{
 	// input line even under an empty script, wherever it sits before `--` and
 	// abbreviated to as little as `--d` (driven on GNU sed 4.9).
 	"sed": {
+		prefixes:         true,
+		longs:            []string{"--binary", "--debug", "--expression", "--file", "--follow-symlinks", "--help", "--in-place", "--line-length", "--null-data", "--posix", "--quiet", "--regexp-extended", "--sandbox", "--separate", "--silent", "--unbuffered", "--version", "--zero-terminated"},
 		consume:          map[string]int{"--expression": 1, "--line-length": 1, "-e": 1, "-l": 1},
 		fileFlags:        map[string]flagFiles{"--file": {1, []int{0}}, "-f": {1, []int{0}}},
 		prog:             1,
@@ -197,19 +226,27 @@ var specs = map[string]spec{
 		emptyValueUnless: "--debug",
 	},
 	"sort": {
+		prefixes:    true,
+		longs:       []string{"--batch-size", "--buffer-size", "--check", "--compress-program", "--debug", "--dictionary-order", "--field-separator", "--files0-from", "--general-numeric-sort", "--heapsort", "--help", "--human-numeric-sort", "--ignore-case", "--ignore-leading-blanks", "--ignore-nonprinting", "--key", "--merge", "--mergesort", "--mmap", "--month-sort", "--numeric-sort", "--output", "--parallel", "--qsort", "--radixsort", "--random-sort", "--random-source", "--reverse", "--sort", "--stable", "--temporary-directory", "--unique", "--version", "--version-sort", "--zero-terminated"},
 		consume:     map[string]int{"--batch-size": 1, "--buffer-size": 1, "--compress-program": 1, "--field-separator": 1, "--key": 1, "--output": 1, "--parallel": 1, "--random-source": 1, "--temporary-directory": 1, "-S": 1, "-T": 1, "-k": 1, "-o": 1, "-t": 1},
 		fileFlags:   map[string]flagFiles{"--files0-from": {1, []int{0}}},
 		firstOutput: -1,
 	},
 	"tail": {
+		prefixes:    true,
+		longs:       []string{"--bytes", "--debug", "--follow", "--help", "--lines", "--max-unchanged-stats", "--pid", "--quiet", "--retry", "--silent", "--sleep-interval", "--verbose", "--version", "--zero-terminated"},
 		consume:     map[string]int{"--bytes": 1, "--lines": 1, "-c": 1, "-n": 1},
 		firstOutput: -1,
 	},
 	"uniq": {
+		prefixes:    true,
+		longs:       []string{"--all-repeated", "--check-chars", "--count", "--group", "--help", "--ignore-case", "--repeated", "--skip-chars", "--skip-fields", "--unique", "--version", "--zero-terminated"},
 		consume:     map[string]int{"--check-chars": 1, "--skip-chars": 1, "--skip-fields": 1, "-f": 1, "-s": 1, "-w": 1},
 		firstOutput: 1,
 	},
 	"wc": {
+		prefixes:    true,
+		longs:       []string{"--bytes", "--chars", "--debug", "--files0-from", "--help", "--lines", "--max-line-length", "--total", "--version", "--words"},
 		fileFlags:   map[string]flagFiles{"--files0-from": {1, []int{0}}},
 		firstOutput: -1,
 	},
