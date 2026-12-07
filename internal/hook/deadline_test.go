@@ -825,3 +825,72 @@ func TestAnOverrideDowngradesARefusalTheBudgetRanOutOn(t *testing.T) {
 		}
 	}
 }
+
+// cutAtCollected runs the hook with the walk stalled as it collects its nth
+// buffer, under a budget that leaves the walk one second and the scan of what
+// it had collected another, so the walk is cut by the clock rather than by the
+// test. stalled reports whether the walk got that far.
+func cutAtCollected(t *testing.T, nth int, payload string) (code int, stdout, stderr string, stalled bool) {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var seen atomic.Int32
+	pace := func(at string) {
+		if at == collectedLabel && seen.Add(1) == int32(nth) {
+			select {}
+		}
+	}
+	var out, errs bytes.Buffer
+	code = runPaced(context.Background(), pace, time.Now(), 2*scanReserve, strings.NewReader(payload), &out, &errs)
+	return code, out.String(), errs.String(), seen.Load() >= int32(nth)
+}
+
+// A walk the deadline cuts has what it collected scanned, and a key in it
+// blocks (Q278). Each arm names the key ahead of a file the walk stalls on, as
+// `cat <key>; <home glob>` has the key in hand long before the glob is through:
+// the command string or prompt is the first buffer, the key the second, and the
+// stall is on the third. Before, the walk's buffers were dropped with it and
+// the call deferred.
+//
+// The overridden arm walks past its refusal, so the confirmation has to name
+// the key too. The clean arm is the control: the same cut over nothing a rule
+// matches still defers with the record it always wrote.
+func TestAWalkTheDeadlineCutsHasWhatItCollectedScanned(t *testing.T) {
+	dir, name := dotenv(t)
+	writeFile(t, dir, "key.log", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	writeFile(t, dir, "clean.log", "nothing to find\n")
+	writeFile(t, dir, "slow.log", "nothing to find\n")
+	prompt := func(text string) string {
+		return `{"hook_event_name":"UserPromptSubmit","cwd":` + quote(t, dir) + `,"prompt":` + quote(t, text) + `}`
+	}
+	for _, tc := range []struct {
+		name, payload, want string
+	}{
+		{"a Bash command", bashCall(t, "cat key.log slow.log", dir), "aws-access-key-id"},
+		{"a prompt", prompt("see @key.log @slow.log"), "aws-access-key-id"},
+		{"an overridden refusal", bashCall(t, "SPILL_GUARD_OVERRIDE='a fixture' cat key.log "+name+" slow.log", dir),
+			`"permissionDecision":"ask"`},
+		{"nothing a rule matches", bashCall(t, "cat clean.log slow.log", dir), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr, stalled := cutAtCollected(t, 3, tc.payload)
+			if !stalled {
+				t.Fatal("the walk never collected a third buffer, so nothing here was cut")
+			}
+			if tc.want == "" {
+				if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "did not finish inside its") {
+					t.Errorf("coverage reason = %q, want the deadline recorded", reason)
+				}
+				return
+			}
+			if code != 0 || !strings.Contains(stdout, tc.want) {
+				t.Fatalf("exited %d with stdout %q (stderr %q), want %s", code, stdout, stderr, tc.want)
+			}
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
+				t.Errorf("reason = %q, want the key the walk had collected", reason)
+			}
+			if !strings.Contains(stdout, "could not be") {
+				t.Errorf("stdout = %q, want what the walk never reached named as unread", stdout)
+			}
+		})
+	}
+}

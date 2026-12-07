@@ -68,8 +68,13 @@ const heredocLabel = "<heredoc>"
 // What IS fail-closed is an operand of a command we know reads files and whose
 // path we cannot settle -- there the scanner would report a clean result for a
 // file it never opened.
-func bashTargets(command, cwd string, reach func(error)) ([]target, error) {
-	targets := []target{text(commandLabel, []byte(command))}
+func bashTargets(command, cwd string, heard *reach) ([]target, error) {
+	var targets []target
+	collect := func(t target) {
+		targets = append(targets, t)
+		heard.collected(t)
+	}
+	collect(text(commandLabel, []byte(command)))
 	// The loop below names its reader `command`, so the string is kept here
 	// for the one reason that repeats it.
 	whole := command
@@ -88,13 +93,13 @@ func bashTargets(command, cwd string, reach func(error)) ([]target, error) {
 	var unnamed error
 	// The first refusal, kept while the walk goes on for the gap's reason: an
 	// override turns it into a confirmation, and that has to name a key in a
-	// file the walk would otherwise have stopped short of. reach hears of it
+	// file the walk would otherwise have stopped short of. heard hears of it
 	// at once, since the rest of the walk can outlast the budget.
 	var refused error
 	stop := func(err error) {
 		if refused == nil {
 			refused = err
-			reached(reach, err)
+			heard.refused(err)
 		}
 	}
 
@@ -524,7 +529,7 @@ func bashTargets(command, cwd string, reach func(error)) ([]target, error) {
 					stop(&pathRefusal{path, class})
 					continue
 				}
-				targets = append(targets, file(path, info.Size(), func(err error) error {
+				collect(file(path, info.Size(), func(err error) error {
 					return unresolved{path, fmt.Errorf("reading a file this "+
 						"command would send: %w", osCause(err))}
 				}))
