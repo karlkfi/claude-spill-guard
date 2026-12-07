@@ -2109,6 +2109,19 @@ Two runs of `main` differed on one command, a glob over files that changed betwe
 Reading no backslash as an escape costs more, and was measured on 2026-11-10 over 246,901 distinct commands against the head that still read one: 16 gained a record, none changed verdict, and every one quotes the opener as text, in a grep pattern, a commit message or a heredoc editing these tests.
 6 more differed only in the files they collected, and two further runs of the older head over those 22 commands reproduced the 16 and none of the 6.
 
+### An operand's `..` is taken where the links before it lead
+
+The `cd` tracker holds a logical directory, as bash's own `cd` does, and cleans `..` by spelling.
+An operand is different, because the kernel opens it, and the kernel resolves each link before it takes the `..` after it.
+So with `Z -> k/deep`, `cat Z/../key.txt` prints `k/key.txt`, and so does `cd Z && cat ../key.txt`, since the process's directory is physical even where the tracker's is not.
+Until Q282 the operand was joined with `filepath.Join`, which cleaned the `..` first and opened `./key.txt`: driven 2026-12-06 under bash 5.3.15, `cat Z/../key.txt` over a key a shipped rule matches, and `cat L/../credentials` with `L -> .aws/sso`, both exited 0 in silence.
+
+`physical` in `internal/hook/bash.go` resolves everything through the last `..` and leaves the rest to the open, so a link at the end keeps the answer it had: a dangling one sends nothing and stays silent, and a loop stays a coverage record.
+Where the head itself does not resolve -- a dangling link, a loop, a file where a directory should be -- the uncleaned path goes to the open, which meets the error bash meets, and any error but a missing file is recorded.
+Before, `cat D/../key.txt` with `D` dangling scanned `./key.txt`, which bash never opens.
+A glob before the `..` has no path to resolve and stays refused, as the expansion table has it.
+The prompt's `@` tokens and the `Grep` tool's `path` are still joined lexically, because the harness resolves those rather than the kernel, and neither has been driven.
+
 ### A substitution body is resolved where it was written
 
 `cd sub && echo $(cat x)` reads `x` under `sub`, and it was a coverage record while `cd sub && cat x` beside it got a verdict.
