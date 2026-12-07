@@ -303,6 +303,23 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"{ env & true; } | tee /dev/stderr | cut -d= -f1":           true,
 		"{ ( env; true ) | cut -d= -f1; } | tee /dev/stderr":        false,
 		"{ ( env ); tee /dev/stderr; } | cut -d= -f1":               false,
+		// A newline after `|` continues the pipeline.
+		"{ env |\ntee /dev/stderr; } | cut -d= -f1": true,
+		"env |\n\ntee /dev/stderr | cut -d= -f1":    true,
+		"{ env\ntee /dev/stderr; } | cut -d= -f1":   false,
+		"env |\ncut -d= -f1":                        false,
+		// A substitution's output reaches the command it interrupted. The
+		// careful forms of `echo $(env)` are still refused, by the body's own
+		// pass (Q290).
+		"{ echo $( env ) | tee /dev/stderr; } | cut -d= -f1":    true,
+		"echo $( env ) | tee /dev/stderr | cut -d= -f1":         true,
+		"echo $(true) $( env ) | tee /dev/stderr | cut -d= -f1": true,
+		"echo $( env )": true,
+		"cat <( env ) | tee /dev/stderr | cut -d= -f1": true,
+		"cat <( env )":                  true,
+		"cat <( env ) | cut -d= -f1":    false,
+		"( env ) | cut $(echo -d=) -f1": false,
+		"{ echo $( env | cut -d= -f1 ) | tee /dev/stderr; } | cut -d= -f1": false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			_, stdout, _ := drive(t, bashCall(t, command, t.TempDir()))

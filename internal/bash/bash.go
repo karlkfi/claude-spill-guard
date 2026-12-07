@@ -202,6 +202,12 @@ type Segment struct {
 	// which numbers every command in it alike, and neither can Forked after a
 	// `( … )`, whose closing paren no segment carries. This port's.
 	Piped bool
+	// Substitution is the number, as Shells numbers it, of the innermost
+	// command or process substitution this segment sits in, or 0. Its
+	// output reaches the command it interrupted, as words or a file, rather
+	// than going down a pipe, and Shells alone cannot tell that shell from a
+	// `( … )`. This port's.
+	Substitution int
 }
 
 // definitionPrefix is whether a function definition can stand behind word:
@@ -464,6 +470,8 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		// back a number the body's successors must not reuse.
 		stack []interrupted
 		pipes int
+		// The shell each open substitution is, innermost last, beside stack.
+		substs []int
 	)
 	openSubstitution := func(word bool) {
 		stack = append(stack, interrupted{cur, curRedir, curInputs, curQF, pipe, prevSep,
@@ -476,6 +484,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		paren++
 		opened++
 		shells = append(shells, opened)
+		substs = append(substs, opened)
 		prevSep, lead = "(", "("
 		compoundPos = true
 		coproc = false
@@ -522,6 +531,12 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				continue
 			}
 			empty := len(cur) == 0 && len(curRedir) == 0
+			// bash reads a newline after `|` as part of the pipeline, so
+			// `env |⏎tee x` pipes env into tee.
+			if t == "\n" && empty && isPipe(prevSep) {
+				i++
+				continue
+			}
 			resume := false
 			if !empty {
 				persists := paren == 0 && !isPipe(prevSep) &&
@@ -529,7 +544,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				segs = append(segs, Segment{cur, curRedir, curInputs, persists,
 					conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 					append([]int(nil), shells...), forked(lead, t),
-					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped})
+					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped, innermost(substs)})
 				cur, curQF, curRedir, curInputs = nil, nil, nil, nil
 			}
 			lastClose = false
@@ -637,6 +652,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			if resume {
 				f := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
+				substs = substs[:len(substs)-1]
 				cur, curRedir, curInputs, curQF = f.cur, f.curRedir, f.curInputs, f.curQF
 				pipe, prevSep, lead, fds, piped = f.pipe, f.prevSep, f.lead, f.fds, f.piped
 				closed, closedParens, lastClose = f.closed, f.closedParens, f.lastClose
@@ -809,7 +825,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		segs = append(segs, Segment{cur, curRedir, curInputs, paren == 0 && !isPipe(prevSep),
 			conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 			append([]int(nil), shells...), forked(lead, ""),
-			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped})
+			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped, innermost(substs)})
 	}
 	// An unterminated substitution: the commands it interrupted still ran.
 	for n := len(stack) - 1; n >= 0; n-- {
@@ -818,7 +834,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			segs = append(segs, Segment{f.cur, f.curRedir, f.curInputs, false,
 				conditional(f.prevSep), inCaseArm(clauses), f.pipe, f.curQF,
 				append([]int(nil), shells[:min(f.shells, len(shells))]...), forked(f.lead, ""),
-				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file(), nil, f.piped})
+				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file(), nil, f.piped, innermost(substs[:n])})
 		}
 	}
 	for k := range segs {
@@ -854,6 +870,14 @@ func lastStage(lead, sep string, lastClose bool) bool {
 func inPattern(clauses []string) bool {
 	n := len(clauses)
 	return n > 0 && (clauses[n-1] == "pat" || clauses[n-1] == "next")
+}
+
+// innermost is the last of shells, or 0 for none.
+func innermost(shells []int) int {
+	if len(shells) == 0 {
+		return 0
+	}
+	return shells[len(shells)-1]
 }
 
 // isPipe is upstream's PIPE_OPS. `|&` is `2>&1 |`, so its right side is a

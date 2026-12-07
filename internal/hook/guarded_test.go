@@ -215,6 +215,10 @@ func TestAReadInAGroupCopiedAroundTheFilterIsRefused(t *testing.T) {
 		"{ ( cat " + name + "; true ) | { tee /dev/stderr; }; } | cut -d= -f1": true,
 		"( ( cat " + name + "; true ) | tee /dev/stderr ) | cut -d= -f1":       true,
 		"{ ( cat " + name + "; true ) | cut -d= -f1; } | tee /dev/stderr":      false,
+		"{ cat " + name + " |\ntee /dev/stderr; } | cut -d= -f1":               true,
+		"{ echo $( cat " + name + " ) | tee /dev/stderr; } | cut -d= -f1":      true,
+		"cat " + name + " |\ncut -d= -f1":                                      false,
+		"echo $( cat " + name + " ) | cut -d= -f1":                             false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))

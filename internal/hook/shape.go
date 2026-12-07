@@ -181,9 +181,10 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 }
 
 // enclosing is where the innermost shell segment i sits in ends, and the
-// segments from there on led by one standing for that shell as a stage: its
-// closer, or a stand-in carrying its pipe number where it has none, as a
-// `( … )` does. outer is nil for a segment in no shell.
+// segments from there on led by one standing for that shell as a stage: the
+// command a substitution interrupted, a compound's closer, or a stand-in
+// carrying its pipe number for a `( … )`, which has neither. outer is nil for
+// a segment in no shell.
 //
 // The closer of `{ env; } | cut` is inside the group's shell and the closer
 // of `true | { env; } | cut` is outside it, so both places are looked at.
@@ -197,6 +198,16 @@ func enclosing(segments []bash.Segment, i int) (end int, outer []bash.Segment) {
 	for end < len(segments) && len(segments[end].Shells) >= n &&
 		slices.Equal(segments[end].Shells[:n], shells) {
 		end++
+	}
+	// A substitution's output becomes the words or a file of the command it
+	// interrupted, which bash.Segments puts after its bodies, so that
+	// command is the stage to judge.
+	if segments[i].Substitution == shells[n-1] {
+		for host := end; host < len(segments); host++ {
+			if slices.Equal(segments[host].Shells, shells[:n-1]) {
+				return end, segments[host:]
+			}
+		}
 	}
 	switch {
 	case end-1 > i && closes(segments[end-1]) && len(segments[end-1].Shells) == n:
