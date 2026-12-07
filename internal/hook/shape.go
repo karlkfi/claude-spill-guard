@@ -160,23 +160,17 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 // with the index in that slice where the last stage starts.
 //
 // Pipe alone cannot say which those are. A `{ …; }` or `( … )` piped as a later
-// stage is a shell of its own, so a `;` inside it starts a new pipe number and
-// its closer and the stages behind it carry that one: `env | { tee
-// /dev/stderr; } | cut -d= -f1` numbered the tee 0 and the cut 1, so the tee
-// read as the last stage and nothing judged it (Q275). Every command in the
-// group reads the pipe -- driven on bash 5.3.15, `{ head -c0; tee /dev/stderr;
-// }` puts the dump on stderr -- so a group the pipeline enters is taken whole,
-// renumbered as segment i's, and the first segment back at i's depth that is
-// still a stage carries the pipeline on. A deeper segment the pipeline did not
-// enter is a substitution body of the stage after it, kept where bodyOf finds
-// it. A `( a; b )` piped onward is renumbered whole to the stage after it, so
-// its segments match that stage's pipe rather than i's; without reading that,
-// `env | ( cut -d= -f1; true ) | sort` left env alone in its pipe and refused
-// it as a bare dump.
+// stage is a shell of its own, so a `;` inside it starts a new pipe number for
+// its closer and the stages behind it (Q275), and a `( a; b )` piped onward is
+// renumbered whole to the stage after it. Every command in the group reads the
+// pipe -- driven on bash 5.3.15, `{ head -c0; tee /dev/stderr; }` puts the
+// dump on stderr -- so a group the pipeline enters is taken whole, renumbered
+// as segment i's, and the first segment back at i's depth that is still a
+// stage carries the pipeline on. A deeper segment the pipeline did not enter
+// is a substitution body of the stage after it, kept where bodyOf finds it.
 //
-// The depth is a count, so a dump inside a group of its own, `{ env; } | {
-// tee /dev/stderr; } | cut`, sits as deep as the group after it and is not
-// reached here.
+// The depth is a count, so a dump inside a group of its own sits as deep as
+// the group after it and is not reached here (Q284).
 func pipelineFrom(segments []bash.Segment, i int) ([]bash.Segment, int) {
 	depth, pipe := len(segments[i].Shells), segments[i].Pipe
 	view := []bash.Segment{segments[i]}
