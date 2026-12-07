@@ -152,6 +152,9 @@ So is a copy to any regular file, absolute or relative, which the grep filter al
 A copy taken after the filter counts too, so `env | cut -d= -f1 | tee names.txt | sort` is refused though it writes only names: an over-fire, already there for a relative name or `/dev/stderr` before Q272 and extended by it to an absolute one.
 A `{ …; }` or `( … )` as a later stage is one stage, and every command in it reads the pipe, so `env | { tee /dev/stderr; } | cut -d= -f1` is refused; it was not, because a `;` inside the group starts a new pipe number and the walk stopped there (Q275).
 `env | ( cut -d= -f1; true ) | sort` is allowed now, where the same renumbering left `env` reading as the last stage.
+A dump in a group of its own is judged as that group, one level out, so `{ env; } | { tee /dev/stderr; } | cut -d= -f1` is refused and `true | { env; } | cut -d= -f1` is allowed; before Q284 the walk compared how deep a segment sat rather than which group it sat in, so the first read the `tee` group as the dump's own level and stopped short of the `tee`, and the second stopped at the group's closer and refused the careful form.
+Inside a group the last stage is read like any other, since its stdout is the group's, so `{ env | tee /dev/stderr; } | cut -d= -f1` is refused too.
+Re-taken on 2026-12-06 over 308,150 real `Bash` calls in 3,736 transcript files, 18 were refused before and the same 18 after, with 23 left out as unsegmentable, while three planted group shapes moved.
 A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/stderr' | cut -d= -f1` is still allowed.
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
 The last stage is not read, because its stdout is the tool result whatever it copies, so `env | cat` is still allowed.

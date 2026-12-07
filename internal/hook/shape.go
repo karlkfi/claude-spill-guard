@@ -3,6 +3,7 @@ package hook
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/karlkfi/claude-spill-guard/internal/bash"
@@ -148,13 +149,77 @@ func envDumped(segments []bash.Segment) string {
 // since a later `cat vars.txt` scans it, matches no rule and sends it (Q272).
 // The last stage is not read: whatever it copies, its stdout is the tool
 // result, and `env | cat` is allowed by the same reading.
+//
+// Inside a group the last stage's stdout is the group's, so it is read like any
+// other stage, and a dump that is the last stage there is judged again as the
+// group, one level out (Q284): `{ env; } | { tee /dev/stderr; } | cut -d= -f1`
+// puts the dump on stderr, and `true | { env; } | cut -d= -f1` does not.
 func lastInPipeline(segments []bash.Segment, i int) bool {
 	if segments[i].StdoutAway {
 		return true
 	}
-	view, last := pipelineFrom(segments, i)
-	return last == 0 || copiedAround(view, 0, last, "", true, true) ||
+	end, outer := enclosing(segments, i)
+	if outer == nil {
+		view, last := pipelineFrom(segments, i)
+		return last == 0 || copiedAround(view, 0, last, "", true, true) ||
+			bodiesAround(view, 0, len(view)-1, false)
+	}
+	if copiedAround(segments, i, i+1, "", true, true) {
+		return true
+	}
+	// A statement-start group's `;` leaves its commands one pipe number, so
+	// only the separator after i, which Forked carries, says a stage reads it.
+	if !segments[i].Forked || segments[i].LastStage {
+		return lastInPipeline(outer, 0)
+	}
+	view, last := pipelineFrom(segments[:end], i)
+	if last == 0 {
+		return lastInPipeline(outer, 0)
+	}
+	return copiedAround(view, 0, len(view), "", true, true) ||
 		bodiesAround(view, 0, len(view)-1, false)
+}
+
+// enclosing is where the innermost shell segment i sits in ends, and the
+// segments from there on led by one standing for that shell as a stage: its
+// closer, or a stand-in carrying its pipe number where it has none, as a
+// `( … )` does. outer is nil for a segment in no shell.
+//
+// The closer of `{ env; } | cut` is inside the group's shell and the closer
+// of `true | { env; } | cut` is outside it, so both places are looked at.
+func enclosing(segments []bash.Segment, i int) (end int, outer []bash.Segment) {
+	shells := segments[i].Shells
+	n := len(shells)
+	if n == 0 {
+		return len(segments), nil
+	}
+	end = i + 1
+	for end < len(segments) && len(segments[end].Shells) >= n &&
+		slices.Equal(segments[end].Shells[:n], shells) {
+		end++
+	}
+	switch {
+	case end-1 > i && closes(segments[end-1]) && len(segments[end-1].Shells) == n:
+		closer := segments[end-1]
+		closer.Shells = shells[:n-1]
+		return end - 1, append([]bash.Segment{closer}, segments[end:]...)
+	case end < len(segments) && closes(segments[end]) && slices.Equal(segments[end].Shells, shells[:n-1]):
+		return end, segments[end:]
+	}
+	stand := bash.Segment{Shells: shells[:n-1], Pipe: segments[end-1].Pipe}
+	return end, append([]bash.Segment{stand}, segments[end:]...)
+}
+
+// closes reports whether a segment is a compound's closer alone.
+func closes(s bash.Segment) bool {
+	if len(s.Tokens) != 1 || s.QuotedFrom[0] != bash.NotQuoted {
+		return false
+	}
+	switch s.Tokens[0] {
+	case "}", "done", "fi", "esac":
+		return true
+	}
+	return false
 }
 
 // pipelineFrom is segment i and the segments of the pipeline it writes into,
@@ -170,8 +235,8 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 // stage carries the pipeline on. A deeper segment the pipeline did not enter
 // is a substitution body of the stage after it, kept where bodyOf finds it.
 //
-// The depth is a count, so a dump inside a group of its own sits as deep as
-// the group after it and is not reached here (Q284).
+// The depth is a count, which is sound only because lastInPipeline hands this
+// nothing past the end of segment i's own shell.
 func pipelineFrom(segments []bash.Segment, i int) ([]bash.Segment, int) {
 	depth, pipe := len(segments[i].Shells), segments[i].Pipe
 	view := []bash.Segment{segments[i]}

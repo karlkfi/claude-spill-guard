@@ -203,6 +203,27 @@ func TestAReadCopiedAroundTheFilterByAGroupIsRefused(t *testing.T) {
 	}
 }
 
+// A read in a group of its own is judged as that group (Q284).
+func TestAReadInAGroupCopiedAroundTheFilterIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for command, wantRefused := range map[string]bool{
+		"{ cat " + name + "; } | { tee /dev/stderr; } | cut -d= -f1": true,
+		"true | { cat " + name + "; } | { cat >&2; } | cut -d= -f1":  true,
+		"{ cat " + name + "; } | cut -d= -f1":                        false,
+		"true | { cat " + name + "; } | { cut -d= -f1; }":            false,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if refused := stdout != ""; refused != wantRefused {
+				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
+			}
+		})
+	}
+}
+
 // Refused on a target the lexer reads as `>` rather than on the `>(…)` body,
 // as the `env` twin is; pinned for the same reason (Q279).
 func TestAReadIntoAProcessSubstitutionIsRefused(t *testing.T) {
