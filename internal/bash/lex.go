@@ -1174,8 +1174,9 @@ func splitAfterTest(tokens []string, quotedFrom []int) ([]string, []int) {
 		case cmdPos && plain && t == "[[":
 			inTest = true
 		default:
+			// A keyword keeps command position only where it is one: `echo then`.
 			cmdPos = isOperator(t, quotedFrom[i], separators) ||
-				plain && (cmdPosKeywords[t] || closeKeywords[t] || len(t) == 1 && strings.Contains(punctKeywords, t))
+				cmdPos && plain && (cmdPosKeywords[t] || closeKeywords[t] || len(t) == 1 && strings.Contains(punctKeywords, t))
 		}
 	}
 	return out, outQF
