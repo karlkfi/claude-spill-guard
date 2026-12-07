@@ -221,7 +221,12 @@ func TestAQuotedGlobExpandsWhereBashWouldNot(t *testing.T) {
 // directory, and three names that carry a space, a bracket and a `?`.
 func globFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	// Physical, because a `..` row resolves through the links above it, and
+	// macOS keeps the temp dir under /var -> /private/var.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []string{"d/sub", "d/.hid"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
