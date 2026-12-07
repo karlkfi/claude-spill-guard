@@ -7,15 +7,16 @@
 // never be the reason ordinary work breaks; a secret scanner cannot afford that
 // trade, because one that fails quietly reports a safety it is not providing.
 // So a finding blocks, a call refused on its shape blocks, and a payload that
-// does not decode blocks on exit 2. A gap -- an operand that will not resolve,
-// a buffer whose text the pipeline could not read, a scan past its budget --
-// defers with a coverage record instead; abstain is that path and coverage.go
-// has the measurement that put it there. The one gap that writes no record is
-// the binary skip, which the design chose with a measurement rather than for
-// want of a decoder; blocks() is where that is argued. It is allowed and it is
-// no longer silent: the call goes through carrying a systemMessage that names
-// the buffer and says nothing decoded it, so the one gap here that is not
-// recorded still tells the person it happened.
+// does not decode blocks on exit 2, as does a ruleset that will not load. A
+// gap -- an operand that will not resolve, a buffer whose text the pipeline
+// could not read, a scan past its budget -- defers with a coverage record
+// instead; abstain is that path and coverage.go has the measurement that put it
+// there. The one gap that writes no record is the binary skip, which the design
+// chose with a measurement rather than for want of a decoder; blocks() is where
+// that is argued. It is allowed and it is no longer silent: the call goes
+// through carrying a systemMessage that names the buffer and says nothing
+// decoded it, so the one gap here that is not recorded still tells the person
+// it happened.
 //
 // On a prompt the match loop runs over those raw bytes anyway, because the
 // harness splices such a file into the context whole and the skip's cost trade
@@ -80,6 +81,10 @@ const (
 	commandLabel = "<command>"
 )
 
+// shipped is the ruleset runPaced loads. A variable only so that a test can
+// hand it one that will not load, since the embedded set always does.
+var shipped = embedded.Shipped
+
 // Run is the `hook` subcommand. It returns the process exit code.
 func Run(stdin io.Reader, stdout, stderr io.Writer) int {
 	return run(time.Now(), budget, stdin, stdout, stderr)
@@ -114,6 +119,14 @@ func runPaced(ctx context.Context, pace func(label string), start time.Time, bud
 	if err != nil {
 		return refuse(stderr, err)
 	}
+	// Ahead of everything that can return: a ruleset that will not load is a
+	// broken install rather than a gap in one call, since no call this binary
+	// sees can be scanned. On exit 2, as for a payload that does not decode, so
+	// no override reaches it.
+	set, err := rules.Load(shipped)
+	if err != nil {
+		return refuse(stderr, fmt.Errorf("loading the compiled-in ruleset: %w", err))
+	}
 
 	// The scan runs either way. The override decides what a match does, never
 	// whether this package looks -- a hatch that skipped the pipeline would
@@ -145,7 +158,7 @@ func runPaced(ctx context.Context, pace func(label string), start time.Time, bud
 		// confirmation can name none of them.
 		return decide(stdout, stderr, call, event, true, refused.body(), restUnread)
 	}
-	got, finished := within(ctx, pace, buffers, gap, event, budget-time.Since(start))
+	got, finished := within(ctx, pace, set, buffers, gap, event, budget-time.Since(start))
 	findings, skips, err := got.findings, got.skips, got.err
 	// A refusal blocks whatever the buffers hold, so they are scanned only
 	// under an override, where the confirmation has to name what approving
@@ -344,9 +357,6 @@ const bypassPermissions = "bypassPermissions"
 // scanCall runs the pipeline over everything the call would have sent, and
 // reports what it found beside what it declined to read.
 //
-// Targets come before the ruleset because a call with nothing to scan needs no
-// rules, and compiling the set is the fixed cost of every invocation.
-//
 // The loop runs to the end rather than returning at the first unread buffer. A
 // call naming several files should name every one of them that went unread.
 //
@@ -370,15 +380,11 @@ const bypassPermissions = "bypassPermissions"
 // skip the part that can: before Q204 a key typed beside an `@` token that
 // would not resolve crossed with no verdict. A refusal blocks whatever the
 // buffers hold, so runPaced hands one here only when it is overridden.
-func scanCall(buffers []target, gap error, event Event, pace func(label string), publish func(func() scanned)) ([]scan.Finding, []skipped, error) {
+func scanCall(set []rules.Rule, buffers []target, gap error, event Event, pace func(label string), publish func(func() scanned)) ([]scan.Finding, []skipped, error) {
 	var refused refusal
 	isRefused := errors.As(gap, &refused)
 	if len(buffers) == 0 {
 		return nil, nil, gap
-	}
-	set, err := rules.Load(embedded.Shipped)
-	if err != nil {
-		return nil, nil, fmt.Errorf("loading the compiled-in ruleset: %w", err)
 	}
 	// A prompt is the one payload whose buffers are already on their way: the
 	// harness splices a binary-looking `@` target into the model's context

@@ -459,7 +459,8 @@ func drive(a arm) (expectation, string) {
 	code := hook.Run(strings.NewReader(string(raw)), &out, &errs)
 
 	// A refusal is exit 2 with stderr and no verdict. It stops the call, and
-	// calling it a block would hide that the scan never ran.
+	// calling it a block would hide that the scan never ran. A ruleset that
+	// will not load lands every arm here.
 	if code != 0 {
 		return anomalous, fmt.Sprintf("refused (exit %d): %s", code,
 			strings.TrimSpace(errs.String()))
@@ -494,8 +495,7 @@ func drive(a arm) (expectation, string) {
 		return anomalous, fmt.Sprintf("a verdict that is not a block: %q", clip(reason))
 	}
 	if !strings.Contains(reason, by) {
-		// Blocked, and not by what the arm named. A ruleset that would not
-		// compile does this to every call, and so does one rule too many --
+		// Blocked, and not by what the arm named. One rule too many does this,
 		// which is the over-block this arm has to be able to see.
 		return anomalous, fmt.Sprintf("blocked, but not by %s: %q", by, clip(reason))
 	}

@@ -935,6 +935,9 @@ These denies moved in the rows driven by hand, and the list is not exhaustive.
 
 **A payload that does not decode still blocks on exit 2.** Not JSON, no event, an event this binary cannot withhold at.
 That is the hook being invoked wrongly rather than a scanner failing to read something, and it is the signal that says a broken install is broken.
+A compiled-in ruleset that does not load is the same signal and blocks the same way: no call can be scanned, so deferring on it would switch the scanner off with one coverage line per call as the only trace.
+It is loaded as soon as the payload decodes, because a call that scans nothing, a walk the budget cut and a spent budget all return before the scan, and an overridden refusal whose walk was cut would otherwise ask the person to confirm a scan that had no rules.
+Loading the shipped set takes 0.73–0.78 ms on an M5 Max, three runs of a `go test -bench` over `rules.Load` on 2026-12-05, which those early calls now pay and every call that scans already did.
 
 Why the split, measured over the week to 2026-09-05, 540 verdicts across 100 sessions on one machine:
 
