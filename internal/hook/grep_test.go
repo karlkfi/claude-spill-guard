@@ -179,6 +179,18 @@ func TestARecursiveGrepIsRefusedAndItsRewriteIsAllowed(t *testing.T) {
 	}
 }
 
+// A glob operand is walked after every literal in the string (Q277), by which
+// time a later `cd` has moved the tracker, so its refusal is judged in the
+// directory its own command ran in. Judged at `/`, `tee dev/null` reads as
+// `/dev/null`, which copies nothing, and the glob form was allowed while the
+// literal beside it was refused.
+func TestAGlobOperandIsJudgedWhereItsCommandRan(t *testing.T) {
+	dir := grepTree(t)
+	for _, operand := range []string{"sub", "s*"} {
+		denyReason(t, bashCall(t, "grep -rn foo "+operand+" | tee dev/null | spill-guard filter; cd /", dir))
+	}
+}
+
 // A pattern file is read, because grep opens it, and is not what the walk is
 // over: with no other operand the grep searches `.` (Q255).
 func TestAPatternFileIsReadAndIsNotAnOperand(t *testing.T) {

@@ -96,6 +96,11 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 	// file the walk would otherwise have stopped short of. heard hears of it
 	// at once, since the rest of the walk can outlast the budget.
 	var refused error
+	// The glob walks, run once every literal in the string is settled. The
+	// walk is where a call is slow, and a refusal further on needs nothing it
+	// reads, so `<home glob>; cat .env` is refused before the glob begins
+	// (Q277).
+	var later []func()
 	stop := func(err error) {
 		if refused == nil {
 			refused = err
@@ -385,6 +390,129 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			// The directories above it never reach here: measured, a `cat`
 			// invoked as /tmp/<a key>/cat reports `cat`.
 			command := filepath.Base(tokens[0])
+			// What the segment reads, opened in its own directory: a glob in it is
+			// walked after every literal in the string, by which time the segments
+			// after it may have moved the tracker.
+			here, hereUnknown := dir, dirUnknown
+			open := func(paths []string) {
+				for _, path := range paths {
+					if seen[path] {
+						continue
+					}
+					seen[path] = true
+					info, err := os.Stat(path)
+					if err != nil {
+						if errors.Is(err, fs.ErrNotExist) {
+							// Nothing there sends nothing, and the command will
+							// report its own error. Same reading as a Read of an
+							// absent file.
+							continue
+						}
+						note(unresolved{path, fmt.Errorf("reading a file this "+
+							"command would send: %w", osCause(err))})
+						continue
+					}
+					// Only a regular file. os.ReadFile on a fifo blocks until
+					// something writes, which hangs the call rather than deciding it --
+					// neither answer this project chooses between, and nothing in the
+					// transcript to say which was reached.
+					//
+					// A device is refused with it rather than skipped, against the way
+					// the row leaned, so the traffic was measured instead of guessed.
+					// Over 129,000 Bash calls in this machine's transcripts `/dev/*`
+					// reaches a reader's operand list 12 times, all of them `/dev/null`
+					// named as a filename by grep (11) or awk (1) -- the 18,509
+					// ordinary ones are redirect targets, which Segments keeps in
+					// Redirects, and the `<` subset this loop reads named `/dev/*` 0
+					// times in 219 over the week to 2026-09-04. Skipping instead would claim
+					// nothing crossed, and /dev/zero and /dev/random return bytes for
+					// as long as anything reads, with no bound on os.ReadFile.
+					//
+					// os.Stat, not os.Lstat: it is the reading `cat` takes, and Lstat
+					// reports a symlink to a fifo and one to a regular file
+					// identically -- driven, both Lrwxr-xr-x where Stat separates them.
+					// The path can be swapped between this and the open below. Closing
+					// that needs an fd and an fstat, which O_NONBLOCK makes portable
+					// only off Windows, and nothing in a session races its own hook.
+					// A directory gets its own reason, because it is the whole of
+					// the traffic this refuses in practice -- `grep -rn pat docs/`
+					// and `rg pat docs/`, 7.1% of the calls that carry an operand --
+					// and "not a regular file" leaves a user working out which kind
+					// they hit. Before this guard the OS error said `is a directory`,
+					// so one reason for every mode would be strictly less to go on
+					// than the tree already had. The path stays out of it, as it does
+					// in every reason resolve writes; the OS error named it only
+					// because %w carried it.
+					//
+					// Walking instead was measured and refused. The argument that
+					// used to decide it -- an overrunning walk allows the call --
+					// is gone now that the scan has a budget, so what decides it is
+					// that a walk reads a different file set from the one the
+					// command would send: ripgrep honours .gitignore and skips
+					// hidden files, and over one checkout `rg --files` reports 211
+					// where a walk finds 11,815 and 1,132 findings in them. Making
+					// the walk agree means re-implementing each reader's traversal,
+					// which is the class this repo refuses by name for shell
+					// parsing. docs/design/README.md, "A directory operand is
+					// refused rather than walked", has the tables.
+					//
+					// The subject of that clause is this scanner and it is named,
+					// because the shorter form was read as a claim about the
+					// command. It cost a friction report the day it was read that
+					// way, spent hunting a flag parser that did not exist. grep's
+					// recursion flags are parsed now, for the refusal below, but rg
+					// walks with no flag at all and still reaches this return, so a
+					// reason saying the command reads rather than walks would still
+					// be false of the commonest form that meets it.
+					//
+					// A recursive grep is the exception, refused toward a filter on
+					// its output rather than deferred; grep.go has why.
+					if info.IsDir() && isGrep && recursive {
+						if quiet || filteredLater(segments, i, here, hereUnknown) {
+							continue
+						}
+						rewrite := ""
+						if cur.depth == 0 {
+							rewrite = filteredRewrite(whole, segments, i, here, hereUnknown)
+						}
+						stop(&grepRefusal{filepath.Base(tokens[0]), rewrite})
+						continue
+					}
+					if info.IsDir() {
+						note(unresolved{path, fmt.Errorf("in the %q here, a file "+
+							"operand names a directory, and this scanner reads files rather "+
+							"than walking a tree, so what that operand would send was not "+
+							"read -- name the files instead", command)})
+						continue
+					}
+					if !info.Mode().IsRegular() {
+						note(unresolved{path, fmt.Errorf("in the %q here, a file "+
+							"operand names something that is neither a file nor a "+
+							"directory, so what this command would send cannot be read "+
+							"here", command)})
+						continue
+					}
+					// Ahead of the read, because not opening the file is the whole
+					// of this refusal -- guarded.go carries why a path whose
+					// contents the ruleset would not recognise is refused rather
+					// than scanned and cleared.
+					//
+					// lastInPipeline for shape.go's reason, and it buys more here.
+					// `cat .env | cut -d= -f1` sends the names alone, so refusing
+					// it would fire on the careful form; and unlike `env`, the file
+					// is a buffer, so the piped form is still read into targets
+					// below and still matched against every rule. The careful form
+					// keeps its content coverage rather than trading it away.
+					if class := guardedClass(path); class != "" && lastInPipeline(segments, i) {
+						stop(&pathRefusal{path, class})
+						continue
+					}
+					collect(file(path, info.Size(), func(err error) error {
+						return unresolved{path, fmt.Errorf("reading a file this "+
+							"command would send: %w", osCause(err))}
+					}))
+				}
+			}
 			var paths []string
 			for i, operand := range operands {
 				at, atUnknown := cmdDir, cmdDirUnknown
@@ -406,134 +534,30 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					continue
 				}
 				for _, cand := range cands {
-					expanded, err := expand(cand, at, atUnknown, globsAltered, qualified)
-					if err != nil {
-						if strings.Contains(cand, unsettledItem) {
-							cand = operand
-						}
-						note(unresolved{cand, fmt.Errorf("in the %q here, %w", command, err)})
-						continue
+					path, glob, err := expansion(cand, at, atUnknown, globsAltered, qualified)
+					named := cand
+					if strings.Contains(cand, unsettledItem) {
+						named = operand
 					}
-					paths = append(paths, expanded...)
+					switch {
+					case err != nil:
+						note(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
+					case glob:
+						later = append(later, func() {
+							heard.globbing()
+							files, err := globbed(path)
+							if err != nil {
+								note(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
+								return
+							}
+							open(files)
+						})
+					case path != "":
+						paths = append(paths, path)
+					}
 				}
 			}
-			for _, path := range paths {
-				if seen[path] {
-					continue
-				}
-				seen[path] = true
-				info, err := os.Stat(path)
-				if err != nil {
-					if errors.Is(err, fs.ErrNotExist) {
-						// Nothing there sends nothing, and the command will
-						// report its own error. Same reading as a Read of an
-						// absent file.
-						continue
-					}
-					note(unresolved{path, fmt.Errorf("reading a file this "+
-						"command would send: %w", osCause(err))})
-					continue
-				}
-				// Only a regular file. os.ReadFile on a fifo blocks until
-				// something writes, which hangs the call rather than deciding it --
-				// neither answer this project chooses between, and nothing in the
-				// transcript to say which was reached.
-				//
-				// A device is refused with it rather than skipped, against the way
-				// the row leaned, so the traffic was measured instead of guessed.
-				// Over 129,000 Bash calls in this machine's transcripts `/dev/*`
-				// reaches a reader's operand list 12 times, all of them `/dev/null`
-				// named as a filename by grep (11) or awk (1) -- the 18,509
-				// ordinary ones are redirect targets, which Segments keeps in
-				// Redirects, and the `<` subset this loop reads named `/dev/*` 0
-				// times in 219 over the week to 2026-09-04. Skipping instead would claim
-				// nothing crossed, and /dev/zero and /dev/random return bytes for
-				// as long as anything reads, with no bound on os.ReadFile.
-				//
-				// os.Stat, not os.Lstat: it is the reading `cat` takes, and Lstat
-				// reports a symlink to a fifo and one to a regular file
-				// identically -- driven, both Lrwxr-xr-x where Stat separates them.
-				// The path can be swapped between this and the open below. Closing
-				// that needs an fd and an fstat, which O_NONBLOCK makes portable
-				// only off Windows, and nothing in a session races its own hook.
-				// A directory gets its own reason, because it is the whole of
-				// the traffic this refuses in practice -- `grep -rn pat docs/`
-				// and `rg pat docs/`, 7.1% of the calls that carry an operand --
-				// and "not a regular file" leaves a user working out which kind
-				// they hit. Before this guard the OS error said `is a directory`,
-				// so one reason for every mode would be strictly less to go on
-				// than the tree already had. The path stays out of it, as it does
-				// in every reason resolve writes; the OS error named it only
-				// because %w carried it.
-				//
-				// Walking instead was measured and refused. The argument that
-				// used to decide it -- an overrunning walk allows the call --
-				// is gone now that the scan has a budget, so what decides it is
-				// that a walk reads a different file set from the one the
-				// command would send: ripgrep honours .gitignore and skips
-				// hidden files, and over one checkout `rg --files` reports 211
-				// where a walk finds 11,815 and 1,132 findings in them. Making
-				// the walk agree means re-implementing each reader's traversal,
-				// which is the class this repo refuses by name for shell
-				// parsing. docs/design/README.md, "A directory operand is
-				// refused rather than walked", has the tables.
-				//
-				// The subject of that clause is this scanner and it is named,
-				// because the shorter form was read as a claim about the
-				// command. It cost a friction report the day it was read that
-				// way, spent hunting a flag parser that did not exist. grep's
-				// recursion flags are parsed now, for the refusal below, but rg
-				// walks with no flag at all and still reaches this return, so a
-				// reason saying the command reads rather than walks would still
-				// be false of the commonest form that meets it.
-				//
-				// A recursive grep is the exception, refused toward a filter on
-				// its output rather than deferred; grep.go has why.
-				if info.IsDir() && isGrep && recursive {
-					if quiet || filteredLater(segments, i, dir, dirUnknown) {
-						continue
-					}
-					rewrite := ""
-					if cur.depth == 0 {
-						rewrite = filteredRewrite(whole, segments, i, dir, dirUnknown)
-					}
-					stop(&grepRefusal{filepath.Base(tokens[0]), rewrite})
-					continue
-				}
-				if info.IsDir() {
-					note(unresolved{path, fmt.Errorf("in the %q here, a file "+
-						"operand names a directory, and this scanner reads files rather "+
-						"than walking a tree, so what that operand would send was not "+
-						"read -- name the files instead", command)})
-					continue
-				}
-				if !info.Mode().IsRegular() {
-					note(unresolved{path, fmt.Errorf("in the %q here, a file "+
-						"operand names something that is neither a file nor a "+
-						"directory, so what this command would send cannot be read "+
-						"here", command)})
-					continue
-				}
-				// Ahead of the read, because not opening the file is the whole
-				// of this refusal -- guarded.go carries why a path whose
-				// contents the ruleset would not recognise is refused rather
-				// than scanned and cleared.
-				//
-				// lastInPipeline for shape.go's reason, and it buys more here.
-				// `cat .env | cut -d= -f1` sends the names alone, so refusing
-				// it would fire on the careful form; and unlike `env`, the file
-				// is a buffer, so the piped form is still read into targets
-				// below and still matched against every rule. The careful form
-				// keeps its content coverage rather than trading it away.
-				if class := guardedClass(path); class != "" && lastInPipeline(segments, i) {
-					stop(&pathRefusal{path, class})
-					continue
-				}
-				collect(file(path, info.Size(), func(err error) error {
-					return unresolved{path, fmt.Errorf("reading a file this "+
-						"command would send: %w", osCause(err))}
-				}))
-			}
+			open(paths)
 		}
 
 		if cur.depth >= maxSubstDepth {
@@ -582,6 +606,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					substState{cur.state.dir, cur.state.unknown || moved, unplaced, globsAltered, funcs, maps.Clone(reached), ""}})
 			}
 		}
+	}
+	for _, pending := range later {
+		pending()
 	}
 	if refused != nil && gap != nil {
 		return targets, errors.Join(refused, gap)
