@@ -1177,16 +1177,16 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 			return "", errors.New("a file operand names another user's home, " +
 				"which this cannot resolve")
 		}
-		home := expandTilde(operand)
-		if home == operand {
+		home := expandTilde("~")
+		if home == "~" {
 			return "", errors.New("a file operand is home-relative and there is " +
 				"no home directory to resolve it against")
 		}
-		return home, nil
+		return physical(home + operand[1:]), nil
 	}
 
 	if filepath.IsAbs(operand) {
-		return operand, nil
+		return physical(operand), nil
 	}
 	if cwdUnknown {
 		return "", errors.New("a file operand is relative and the command " +
@@ -1197,7 +1197,35 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 		return "", errors.New("a file operand is relative and the payload names " +
 			"no working directory to resolve it against")
 	}
-	return filepath.Join(cwd, operand), nil
+	return physical(cwd + string(filepath.Separator) + operand), nil
+}
+
+// physical is the path the kernel opens for an absolute path that has not been
+// cleaned. A `..` is taken from wherever the links before it lead, so with
+// `Z -> k/deep`, `Z/../key.txt` is `k/key.txt` where filepath.Clean gives
+// `./key.txt`. The tracker's directory is logical, as bash's own is, so
+// `cd Z && cat ../key.txt` needs the same reading.
+//
+// Everything through the last `..` is resolved and the rest is left to the
+// open, so a dangling or looping link at the end keeps the answer it had. When
+// the head itself does not resolve, the uncleaned path goes back unchanged and
+// the open meets the same error bash would.
+func physical(p string) string {
+	p = filepath.FromSlash(p)
+	sep := string(filepath.Separator)
+	i := strings.LastIndex(p+sep, sep+".."+sep)
+	if i < 0 {
+		return filepath.Clean(p)
+	}
+	head, rest := p[:i+3], p[i+3:]
+	if _, err := os.Stat(head); err != nil {
+		return p
+	}
+	real, err := filepath.EvalSymlinks(head)
+	if err != nil {
+		return p
+	}
+	return filepath.Join(real, rest)
 }
 
 // classifyCd is the port of upstream's classify_cd. It says what a cd-family
