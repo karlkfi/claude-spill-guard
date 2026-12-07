@@ -392,6 +392,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 	tokens, quotedFrom = markArithmetic(tokens, quotedFrom)
 	tokens, quotedFrom = splitOperatorRuns(tokens, quotedFrom)
 	tokens, quotedFrom = glueDollarParen(tokens, quotedFrom)
+	tokens, quotedFrom = splitAfterTest(tokens, quotedFrom)
 
 	var (
 		segs      []Segment

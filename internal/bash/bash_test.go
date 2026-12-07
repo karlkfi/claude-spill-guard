@@ -638,6 +638,42 @@ func TestACoprocessKeepsItsAssignments(t *testing.T) {
 	}
 }
 
+// bash 5.3.15 reads a `;` between a test's `]]` and a `then`, `do`, `else` or
+// `elif` written straight after it, and nowhere else.
+func TestSegmentsCutAfterATest(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want [][]string
+	}{
+		{"if [[ -f k ]] then cat k; fi",
+			[][]string{{"if", "[[", "-f", "k", "]]"}, {"then", "cat", "k"}, {"fi"}}},
+		{"while [[ a && ( b ) ]] do cat k; done",
+			[][]string{{"while", "[[", "a"}, {"b"}, {"]]"}, {"do", "cat", "k"}, {"done"}}},
+		{"if x; then [[ a ]] else cat k; fi",
+			[][]string{{"if", "x"}, {"then", "[[", "a", "]]"}, {"else", "cat", "k"}, {"fi"}}},
+		{"echo [[ a ]] then cat k",
+			[][]string{{"echo", "[[", "a", "]]", "then", "cat", "k"}}},
+		{"[[ a ']]' then ]] && cat k",
+			[][]string{{"[[", "a", "]]", "then", "]]"}, {"cat", "k"}}},
+		{"if [[ a ]] 'then' cat k",
+			[][]string{{"if", "[[", "a", "]]", "then", "cat", "k"}}},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			segs, err := Segments(tc.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got [][]string
+			for _, s := range segs {
+				got = append(got, s.Tokens)
+			}
+			if !slices.EqualFunc(got, tc.want, slices.Equal) {
+				t.Errorf("segments = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // Function names the body a segment sits directly in and no other, and
 // LastStage marks the stage `lastpipe` would run in the current shell: a last
 // stage, and the closer of a compound that was one.

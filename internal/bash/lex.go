@@ -1148,6 +1148,41 @@ func glueDollarParen(tokens []string, quotedFrom []int) ([]string, []int) {
 	return out, outQF
 }
 
+// splitAfterTest inserts the `;` bash reads between the `]]` closing a test
+// and a `then`, `do`, `else` or `elif` written straight after it: bash 5.3.15
+// and zsh 5.9 both run `if [[ -f k ]] then cat k; fi`, and without the cut
+// `cat k` is an operand of `[[`. A `[[` opens a test only in command position.
+// Upstream has no such cut.
+func splitAfterTest(tokens []string, quotedFrom []int) ([]string, []int) {
+	out := make([]string, 0, len(tokens))
+	outQF := make([]int, 0, len(tokens))
+	cmdPos, inTest := true, false
+	for i, t := range tokens {
+		out = append(out, t)
+		outQF = append(outQF, quotedFrom[i])
+		plain := quotedFrom[i] == NotQuoted
+		switch {
+		case inTest:
+			// `&&`, `(` and `<` inside a test are its own operators.
+			if plain && t == "]]" {
+				inTest, cmdPos = false, false
+				if j := i + 1; j < len(tokens) && quotedFrom[j] == NotQuoted && testFollowers[tokens[j]] {
+					out = append(out, ";")
+					outQF = append(outQF, NotQuoted)
+				}
+			}
+		case cmdPos && plain && t == "[[":
+			inTest = true
+		default:
+			cmdPos = isOperator(t, quotedFrom[i], separators) ||
+				plain && (cmdPosKeywords[t] || closeKeywords[t] || len(t) == 1 && strings.Contains(punctKeywords, t))
+		}
+	}
+	return out, outQF
+}
+
+var testFollowers = map[string]bool{"then": true, "do": true, "else": true, "elif": true}
+
 // StripEnvPrefix drops leading POSIX `NAME=VALUE` command-prefix assignments.
 //
 // `LC_ALL=C cat /etc/passwd` tokenizes with the assignment at index 0; without
