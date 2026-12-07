@@ -163,6 +163,7 @@ A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/st
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
 The last stage is not read, because its stdout is the tool result whatever it copies, so `env | cat` is still allowed.
 A group as the last stage is read through to its final command, because every command in it reads the dump and only the final one writes the tool result, so `env | { tee /dev/stderr | cut -d= -f1; }` is refused, where before Q284 it was allowed, and `env | { tee /dev/stderr; }` is allowed on the reading above.
+That reading is stricter inside a group than outside one: `env | { tee /dev/stderr; true; }` is refused, because the `true` and not the `tee` is the final command, where `env | tee /dev/stderr` is allowed; it leaks, so the stricter answer is the right one.
 Re-taken with that reading on 2026-11-27, over 309,504 real `Bash` calls in 3,415 transcript files, all of this machine's history to that day, 18 were refused before and the same 18 after; 23 commands the segmenter could not split were left out, and a planted `tee` dump moved.
 
 **Only the bare form of each command**: `env`, `printenv`, their Homebrew names `genv` and `gprintenv`, `set`, `export`, `export -p`, `declare -p`, `typeset -p`, and an inline `python`/`node` script naming `os.environ` or `process.env` without subscripting it.
