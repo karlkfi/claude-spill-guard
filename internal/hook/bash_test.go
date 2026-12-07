@@ -73,6 +73,9 @@ func TestASubstitutionInArithmeticIsScanned(t *testing.T) {
 		`echo $(( $(cat ` + name + `) ))`,
 		`echo "$(( $(( $(cat ` + name + `) )) + 1 ))"`,
 		`x=$(( '$(cat ` + name + `)' ))`,
+		`echo "$(( $(echo ')' >/dev/null; cat ` + name + `) ))"`,
+		`echo "$(( $(echo '(' >/dev/null; cat ` + name + `) ))"`,
+		`echo "$(( $(cat ` + name + `; echo ")") ))"`,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
