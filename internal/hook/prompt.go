@@ -60,8 +60,13 @@ var errFileUnreadable = errors.New("a prompt names a file that could not be " +
 // only place the crossing can be stopped; the token arrives here unexpanded,
 // which is what makes resolving it possible at all. docs/design/README.md,
 // "`@path` is an operand, not a hop", carries that measurement.
-func promptTargets(prompt, cwd string, reach func(error)) ([]target, error) {
-	targets := []target{text(promptLabel, []byte(prompt))}
+func promptTargets(prompt, cwd string, heard *reach) ([]target, error) {
+	var targets []target
+	collect := func(t target) {
+		targets = append(targets, t)
+		heard.collected(t)
+	}
+	collect(text(promptLabel, []byte(prompt)))
 	seen := make(map[string]bool)
 	// The first token that would not resolve, kept while the rest are read,
 	// for bashTargets' reason.
@@ -110,11 +115,11 @@ func promptTargets(prompt, cwd string, reach func(error)) ([]target, error) {
 				if class := guardedClass(path); class != "" {
 					if refused == nil {
 						refused = &splicedRefusal{pathRefusal{path, class}}
-						reached(reach, refused)
+						heard.refused(refused)
 					}
 					continue
 				}
-				targets = append(targets, file(path, info.Size(), func(error) error {
+				collect(file(path, info.Size(), func(error) error {
 					return unresolved{path, errFileUnreadable}
 				}))
 			case info.IsDir():
@@ -123,7 +128,7 @@ func promptTargets(prompt, cwd string, reach func(error)) ([]target, error) {
 					note(unresolved{path, err})
 					continue
 				}
-				targets = append(targets, text(path, buf))
+				collect(text(path, buf))
 			default:
 				// A fifo or a device. os.ReadFile on one blocks for as long as
 				// nothing writes, which would hang the session rather than

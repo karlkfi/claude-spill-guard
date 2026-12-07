@@ -1492,19 +1492,22 @@ The control is timed and has to take at least 30 times the short arm's budget, s
 
 #### The walk is settled before the scan
 
-The walk that decides what a call would send runs on its own goroutine ahead of the scan, under the same deadline, and the scan gets whatever is left after it.
+The walk that decides what a call would send runs on its own goroutine ahead of the scan, under a deadline one second short of the scan's, and the scan gets whatever is left after it.
 Five refusals come out of that walk and need no buffer read: an `env` dump, a read of a guarded credential path, the same path behind a prompt's `@` token, an unfiltered recursive grep, and the `Grep` tool in `content` mode over a directory.
 While the walk ran inside the scan, a budget spent before the scan began deferred every one of them with no verdict, and so did a deadline that arrived while the walk was still running, because nothing was handed back until the walk returned (Q270).
 
 So the walk hands a refusal back as it reaches one, and a call nobody overrode is decided on it there, whatever the rest of the walk still has to stat.
-An overridden one waits for the walk, because the confirmation has to name what else the call would send; a deadline that arrives first decides it on the refusal, naming the rest as unread.
-A walk the deadline outlasts with no refusal reached defers with a coverage record, as a scan does.
+An overridden one waits for the walk, because the confirmation has to name what else the call would send; a deadline that arrives first decides it on the refusal and on what the walk had collected, naming the rest as unread.
+A walk the deadline outlasts is not a walk that found nothing: `cat <key>; <home glob>` has the key in hand long before the glob is through.
+So the walk reports each buffer as it collects it, and what it had collected is scanned in the second its deadline was kept short of the budget's; a key there blocks as one in what an overrun scan got through does, and with none the call defers with a coverage record (Q278).
+That second costs the walks that would have finished in the budget's last second, against 408ms for the slowest of the 211,428 replayed below, and keeps the margin whole, so the scan of a cut walk cannot run into the hook's timeout.
 Where the budget leaves the walk less than a second, it gets the second, which comes out of the margin: a walk that began once the budget was spent still reaches an `env` dump in microseconds.
 
 `TestARefusalOnItsShapeDoesNotWaitOnTheBudget` drives four arms over the five, with the guarded path taken on `Bash` and on `Read`, and holds each verdict to the unhurried one byte for byte.
 The arms are a spent budget, a deadline ahead of the walk, a walk stalled at the refusal it reached with the deadline ended there, and the same stall with the deadline an hour off; the last two run where the walk goes on past a refusal, which `Read` and the `Grep` tool do not.
 On the tree before the change every arm of the first two deferred.
 `TestAnOverrideDowngradesARefusalTheBudgetRanOutOn` takes the spent budget and the stall under an override, and `TestAWalkTheDeadlineOutlastsDefersWithARecord` stalls the walk before it reaches anything and wants the record.
+`TestAWalkTheDeadlineCutsHasWhatItCollectedScanned` stalls the walk as it collects a third buffer, with the key the second, on `Bash`, on a prompt and past an overridden refusal, and a clean arm still defers; leaving the collected buffers unscanned fails the three key arms, and so does giving the walk the whole budget, which leaves the scan none.
 Four mutations of the walk each fail one of them: deciding at the deadline rather than on reaching fails the far-deadline arm, dropping the refusal when the deadline cuts the walk fails the override's stall, a floor of zero fails the first two arms, and a walk with no deadline hangs until the test binary's timeout.
 
 The bound is what a walk needs, rather than a precaution, because one glob is enough to reach it.

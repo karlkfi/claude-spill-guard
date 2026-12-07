@@ -2,6 +2,8 @@ package hook
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -82,17 +84,42 @@ const budget = hookTimeout - margin
 // the margin's own measurement puts on the worst case.
 const walkFloor = time.Second
 
-// What pace hears as the walk starts and when it reaches a refusal, which are
-// the two points inside the walk a test can stop it at.
+// scanReserve is the part of the budget the walk does not get, so that what
+// it collected before the deadline cut it can still be scanned inside the
+// budget rather than out of the margin: `cat <key>; <home glob>` has the key in
+// hand long before the glob is through.
+//
+// The cost is the walks that would have finished in the budget's last second,
+// against 408ms for the slowest of the 211,428 replayed under walkFloor. What
+// it buys is a second of match loop, about 38 MB of real text at the 38.40 MB/s
+// the shipped set was measured at once us-ssn shipped, smallest buffer first.
+const scanReserve = time.Second
+
+// What pace hears as the walk starts, each time it collects a buffer, and when
+// it reaches a refusal, which are the points inside the walk a test can stop it
+// at.
 const (
-	walkLabel    = "<walk>"
-	refusedLabel = "<refused>"
+	walkLabel      = "<walk>"
+	collectedLabel = "<collected>"
+	refusedLabel   = "<refused>"
 )
 
-// reached tells reach of a refusal, if anyone is listening.
-func reached(reach func(error), err error) {
-	if reach != nil {
-		reach(err)
+// A reach is what a walk tells its caller before it returns: each buffer as it
+// is collected, and each refusal as it is reached. A nil reach hears nothing.
+type reach struct {
+	collect func(target)
+	refuse  func(error)
+}
+
+func (r *reach) collected(t target) {
+	if r != nil && r.collect != nil {
+		r.collect(t)
+	}
+}
+
+func (r *reach) refused(err error) {
+	if r != nil && r.refuse != nil {
+		r.refuse(err)
 	}
 }
 
@@ -100,13 +127,13 @@ func reached(reach func(error), err error) {
 // walkFloor where that is later, and reports whether the walk finished.
 //
 // A walk that did not finish hands back the first refusal it reached, as the
-// error, and no buffers: the refusal is settled when reached, and the rest of
-// the walk -- a glob over a home directory was driven at 206s -- has no bearing
-// on it. With settle set, which is a call nobody overrode, it hands the refusal
-// back the moment it is reached rather than at the deadline, because the
-// buffers past it would be read only for a confirmation. A walk that reached none hands back nothing, and the call defers with
-// a record, as a scan the deadline ran out on does. A walk with no bound is
-// killed at the hook's timeout instead, and writes nothing.
+// error, and the buffers it had collected by then: the refusal is settled when
+// reached, and the rest of the walk -- a glob over a home directory was driven
+// at 206s -- has no bearing on it. With settle set, which is a call nobody
+// overrode, it hands the refusal back the moment it is reached rather than at
+// the deadline, and no buffers, because those would be read only for a
+// confirmation. A walk with no bound is killed at the hook's timeout instead,
+// and writes nothing.
 //
 // The goroutine is left running for within's reason.
 func walk(ctx context.Context, pace func(label string), call payload, event Event, left time.Duration, settle bool) ([]target, error, bool) {
@@ -115,15 +142,25 @@ func walk(ctx context.Context, pace func(label string), call payload, event Even
 		gap     error
 	}
 	var first atomic.Pointer[error]
+	var mu sync.Mutex
+	var collected []target
 	refused := make(chan struct{})
 	done := make(chan walked, 1)
 	go func() {
 		pace(walkLabel)
-		buffers, gap := targets(call, event, func(err error) {
-			if first.CompareAndSwap(nil, &err) {
-				close(refused)
-				pace(refusedLabel)
-			}
+		buffers, gap := targets(call, event, &reach{
+			collect: func(t target) {
+				mu.Lock()
+				collected = append(collected, t)
+				mu.Unlock()
+				pace(collectedLabel)
+			},
+			refuse: func(err error) {
+				if first.CompareAndSwap(nil, &err) {
+					close(refused)
+					pace(refusedLabel)
+				}
+			},
 		})
 		done <- walked{buffers, gap}
 	}()
@@ -148,10 +185,12 @@ func walk(ctx context.Context, pace func(label string), call payload, event Even
 			floored = nil
 		}
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if err := first.Load(); err != nil {
-		return nil, *err, false
+		return slices.Clone(collected), *err, false
 	}
-	return nil, nil, false
+	return slices.Clone(collected), nil, false
 }
 
 // A scanned is what scanCall made of a call, boxed so that the goroutine below
@@ -189,7 +228,8 @@ type scanned struct {
 // given and exits on its own.
 func within(ctx context.Context, pace func(label string), set []rules.Rule, buffers []target, gap error, event Event, left time.Duration) (scanned, bool) {
 	// A budget already spent is answered here rather than below, because the
-	// select cannot answer it twice the same way. Both of its cases are ready
+	// select cannot answer it twice the same way, and so is a deadline that has
+	// already arrived, which a walk the deadline cut hands on. Both of its cases are ready
 	// at once in that case -- the timer from the first instant, the scan as
 	// soon as a six-byte file is through the match loop -- and Go chooses
 	// among ready cases uniformly at random, so the same call could defer on
@@ -204,7 +244,7 @@ func within(ctx context.Context, pace func(label string), set []rules.Rule, buff
 	// killed at most fifteen seconds later whatever it found -- fifteen is the
 	// margin, so a budget spent by more than nothing leaves less. Nothing was
 	// read, and that is what gets reported.
-	if left <= 0 {
+	if left <= 0 || ctx.Err() != nil {
 		return scanned{}, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, left)
