@@ -136,6 +136,9 @@ func splitArgs(tokens []string, s spec) (files []string, seen map[string]bool, p
 		}
 		if !endOpts && strings.HasPrefix(tok, "-") && tok != "-" {
 			key, inline, hasInline := splitEq(tok)
+			if s.prefixes && strings.HasPrefix(key, "--") {
+				key = s.longFlag(key)
+			}
 			seen[key] = true
 			if ff, ok := s.fileFlags[key]; ok {
 				if hasInline {
@@ -184,6 +187,20 @@ func splitArgs(tokens []string, s spec) (files []string, seen map[string]bool, p
 		i++
 	}
 	return files, seen, positionals
+}
+
+// longFlag is the long option key abbreviates, or key itself when it
+// abbreviates none or more than one, which getopt_long refuses and the tool
+// then reads nothing.
+func (s spec) longFlag(key string) string {
+	known := make(map[string]string)
+	for _, k := range s.longs {
+		known[k] = k
+	}
+	if long, ok := longOption(key, known); ok {
+		return long
+	}
+	return key
 }
 
 // splitEq turns `--opt=val` into its two halves. A short flag is not split:
