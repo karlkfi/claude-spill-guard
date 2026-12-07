@@ -152,13 +152,76 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 	if segments[i].StdoutAway {
 		return true
 	}
-	last := i
+	view, last := pipelineFrom(segments, i)
+	return last == 0 || copiedAround(view, 0, last, "", true, true)
+}
+
+// pipelineFrom is segment i and the segments of the pipeline it writes into,
+// with the index in that slice where the last stage starts.
+//
+// Pipe alone cannot say which those are. A `{ …; }` or `( … )` piped as a later
+// stage is a shell of its own, so a `;` inside it starts a new pipe number and
+// its closer and the stages behind it carry that one: `env | { tee
+// /dev/stderr; } | cut -d= -f1` numbered the tee 0 and the cut 1, so the tee
+// read as the last stage and nothing judged it (Q275). Every command in the
+// group reads the pipe -- driven on bash 5.3.15, `{ head -c0; tee /dev/stderr;
+// }` puts the dump on stderr -- so a group the pipeline enters is taken whole,
+// renumbered as segment i's, and the first segment back at i's depth that is
+// still a stage carries the pipeline on. A deeper segment the pipeline did not
+// enter is a substitution body of the stage after it, kept where bodyOf finds
+// it. A `( a; b )` piped onward is renumbered whole to the stage after it, so
+// its segments match that stage's pipe rather than i's; without reading that,
+// `env | ( cut -d= -f1; true ) | sort` left env alone in its pipe and refused
+// it as a bare dump.
+//
+// The depth is a count, so a dump inside a group of its own, `{ env; } | {
+// tee /dev/stderr; } | cut`, sits as deep as the group after it and is not
+// reached here.
+func pipelineFrom(segments []bash.Segment, i int) ([]bash.Segment, int) {
+	depth, pipe := len(segments[i].Shells), segments[i].Pipe
+	view := []bash.Segment{segments[i]}
+	last, inGroup := 0, false
 	for j := i + 1; j < len(segments); j++ {
-		if segments[j].Pipe == segments[i].Pipe {
-			last = j
+		s := segments[j]
+		switch {
+		case len(s.Shells) > depth && (inGroup || s.Pipe == pipe || renumbered(segments, j, depth)):
+			if !inGroup {
+				last = len(view)
+			}
+			inGroup = true
+		case len(s.Shells) > depth:
+			view = append(view, s)
+			continue
+		case inGroup && (s.Forked || s.LastStage):
+			inGroup, pipe = false, s.Pipe
+			if len(s.Tokens) == 0 || s.Tokens[0] != "}" || s.QuotedFrom[0] != bash.NotQuoted {
+				last = len(view)
+			}
+		case s.Pipe == pipe:
+			last = len(view)
+		default:
+			return view, last
+		}
+		s.Pipe = segments[i].Pipe
+		view = append(view, s)
+		if len(s.Shells) == depth && s.LastStage {
+			return view, last
 		}
 	}
-	return last == i || copiedAround(segments, i, last, "", true, true)
+	return view, last
+}
+
+// renumbered reports whether the group segment j opens shares its pipe with the
+// first segment back at depth, which is where a `( … )` piped onward takes its
+// number from. A substitution body never does: the command it interrupted
+// resumes on its own number.
+func renumbered(segments []bash.Segment, j, depth int) bool {
+	for k := j + 1; k < len(segments); k++ {
+		if len(segments[k].Shells) <= depth {
+			return segments[k].Pipe == segments[j].Pipe && segments[k].Forked
+		}
+	}
+	return false
 }
 
 // dumpsEverything reports whether these tokens print every variable.
