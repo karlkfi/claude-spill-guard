@@ -34,7 +34,7 @@ func TestCommandSubstitutions(t *testing.T) {
 			[]string{"echo '('; id"}},
 		{"nor one in a backtick body", "echo \"$(( `echo ')'; id` ))\"", true,
 			[]string{"echo ')'; id"}},
-		{"an escaped one is not live",`echo "$(( \$(id) ))"`, true, nil},
+		{"an escaped one is not live", `echo "$(( \$(id) ))"`, true, nil},
 		{"single-quoted arithmetic is literal", `echo '$(( $(id) ))'`, true, nil},
 		// How bash reads an unquoted heredoc body: the apostrophe in a `don't`
 		// must not switch the scanner off for the rest of the body (Q50).
