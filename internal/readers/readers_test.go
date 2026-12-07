@@ -281,10 +281,8 @@ func TestALongOptionPrefixIsReadAsTheFlag(t *testing.T) {
 }
 
 // The long spellings of a row's short flags, each beside its short control.
-// Before Q283 the attached forms were unknown flags taking nothing: base64's
-// file went unread, and awk took the file after `--source=PROG` for its
-// program. macOS awk ignores --source and -e, and reads the file as program
-// text rather than input, so this over-scans there.
+// macOS awk ignores --source and -e and runs the file as program text, so the
+// awk arms over-scan there.
 func TestALongSpellingReadsAsItsShortFlag(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
