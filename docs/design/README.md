@@ -150,6 +150,8 @@ Re-taken with that reading on 2026-11-01, over 241,535 real `Bash` calls from 20
 A stage between the dump and the last stage is a filter only where it sends nothing around the stages after it, read by `copiedAround` from the file each stage's fd 1 lands on and any `tee` or `dd`: `env | tee /dev/stderr | cut -d= -f1` and `env | cat >&2 | cut -d= -f1` put the dump in the tool result and are refused (Q258).
 So is a copy to any regular file, absolute or relative, which the grep filter allows: a later `cat vars.txt` scans the copy, matches no rule, and sends it (Q272).
 A copy taken after the filter counts too, so `env | cut -d= -f1 | tee names.txt | sort` is refused though it writes only names: an over-fire, already there for a relative name or `/dev/stderr` before Q272 and extended by it to an absolute one.
+A `{ …; }` or `( … )` as a later stage is one stage, and every command in it reads the pipe, so `env | { tee /dev/stderr; } | cut -d= -f1` is refused; it was not, because a `;` inside the group starts a new pipe number and the walk stopped there (Q275).
+`env | ( cut -d= -f1; true ) | sort` is allowed now, where the same renumbering left `env` reading as the last stage.
 A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/stderr' | cut -d= -f1` is still allowed.
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
 The last stage is not read, because its stdout is the tool result whatever it copies, so `env | cat` is still allowed.

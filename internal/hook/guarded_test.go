@@ -187,6 +187,22 @@ func TestAReadCopiedAroundTheFilterIsRefused(t *testing.T) {
 	}
 }
 
+// A group after the read is a stage like any other (Q275).
+func TestAReadCopiedAroundTheFilterByAGroupIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for _, group := range []string{"{ tee /dev/stderr; }", "{ cat >&2; }"} {
+		t.Run(group, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, "cat "+name+" | "+group+" | cut -d= -f1", dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, "a dotenv file") {
+				t.Errorf("the reason does not name the class: %q", reason)
+			}
+		})
+	}
+}
+
 // A copy to a file leaves the class behind it, absolute or relative: a later
 // `cat copy.txt` is not a guarded path, and its contents match no rule (Q272).
 func TestAReadCopiedToAFileIsRefused(t *testing.T) {

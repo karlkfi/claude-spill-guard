@@ -219,6 +219,18 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"env | grep -f <(cat >&2) | cut -d= -f1":      true,
 		"env | grep -f <(cat 1<>o.log) | cut -d= -f1": true,
 		"env | grep -f <(echo n) | cut -d= -f1":       false,
+		// A group as a later stage is read whole, though a `;` in it renumbers
+		// the stages behind it (Q275).
+		"env | { tee /dev/stderr; } | cut -d= -f1":            true,
+		"env | { cat >&2; } | cut -d= -f1":                    true,
+		"env | { cat; } >&2 | cut -d= -f1":                    true,
+		"env | { head -c0; tee /dev/stderr; } | cut -d= -f1":  true,
+		"env | ( head -c0; cat >&2 ) | cut -d= -f1":           true,
+		"env | { cut -d= -f1; }":                              false,
+		"env | { cut -d= -f1; } | sort":                       false,
+		"env | ( cut -d= -f1; true ) | sort":                  false,
+		"env | cut -d= -f1; ( tee /dev/stderr; true ) | sort": false,
+		"env | cut -d$(echo =) -f1":                           false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			_, stdout, _ := drive(t, bashCall(t, command, t.TempDir()))
