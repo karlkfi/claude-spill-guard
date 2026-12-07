@@ -79,6 +79,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 	// for the one reason that repeats it.
 	whole := command
 	seen := make(map[string]bool)
+	// A guarded path is judged at every read of it, though opened once:
+	// `cat .env | cut -d= -f1; cat .env` sends the file on the second (Q293).
+	guarded := make(map[string]string)
 	// The first coverage failure, kept while the walk goes on: an operand this
 	// cannot settle is no reason to leave unread the ones it can, and a
 	// refusal further on still refuses. hook.go scans what was collected and
@@ -397,6 +400,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			open := func(paths []string) {
 				for _, path := range paths {
 					if seen[path] {
+						if class := guarded[path]; class != "" && lastInPipeline(segments, i) {
+							stop(&pathRefusal{path, class})
+						}
 						continue
 					}
 					seen[path] = true
@@ -503,7 +509,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					// is a buffer, so the piped form is still read into targets
 					// below and still matched against every rule. The careful form
 					// keeps its content coverage rather than trading it away.
-					if class := guardedClass(path); class != "" && lastInPipeline(segments, i) {
+					class := guardedClass(path)
+					guarded[path] = class
+					if class != "" && lastInPipeline(segments, i) {
 						stop(&pathRefusal{path, class})
 						continue
 					}

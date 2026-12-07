@@ -162,6 +162,7 @@ Re-taken on 2026-12-07 over the 287,757 distinct `Bash` commands in this machine
 A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/stderr' | cut -d= -f1` is still allowed.
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
 The last stage is not read, because its stdout is the tool result whatever it copies, so `env | cat` is still allowed.
+A group as the last stage is read through to its final command, because every command in it reads the dump and only the final one writes the tool result, so `env | { tee /dev/stderr | cut -d= -f1; }` is refused, where before Q284 it was allowed, and `env | { tee /dev/stderr; }` is allowed on the reading above.
 Re-taken with that reading on 2026-11-27, over 309,504 real `Bash` calls in 3,415 transcript files, all of this machine's history to that day, 18 were refused before and the same 18 after; 23 commands the segmenter could not split were left out, and a planted `tee` dump moved.
 
 **Only the bare form of each command**: `env`, `printenv`, their Homebrew names `genv` and `gprintenv`, `set`, `export`, `export -p`, `declare -p`, `typeset -p`, and an inline `python`/`node` script naming `os.environ` or `process.env` without subscripting it.
@@ -246,6 +247,7 @@ So the sweep fires on every member it should and declines the one it should, whi
 **The careful form is a pipeline position, the same reading `env` gets.** `cat .env | cut -d= -f1` sends the names alone, so refusing it would fire on the careful form; a segment with a stage after it is writing to that stage, and one with nothing after it is writing to the tool result.
 A stage that copies the file around that filter is not the careful form, so `cat .env | tee /dev/stderr | cut -d= -f1` is refused; over the 2026-11-27 sweep above, no real call reading a guarded path changed answer.
 So is `cat .env | tee /abs/copy.txt | cut -d= -f1`, whose copy is no longer a guarded path (Q272); that sweep was not re-taken for it.
+Each read of a path is judged where it stands, though the file is opened once, so `cat .env | cut -d= -f1; cat .env` is refused on its second read (Q293).
 Here that test buys something the environment case has nothing to buy with: the file is a buffer, so the filtered form is still opened and still matched against every rule.
 Driven — `cat matches.env | cut -d= -f1` blocks naming `aws-access-key-id`.
 The careful form keeps its content coverage instead of trading it for the deny, which is why the reason recommends it.

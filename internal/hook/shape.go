@@ -161,7 +161,7 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 	end, outer := enclosing(segments, i)
 	if outer == nil {
 		view, last := pipelineFrom(segments[:end], i)
-		return last == 0 || copiedAround(view, 0, last, "", true, true) ||
+		return last == 0 || copiedAround(view, 0, finalCommand(view, last), "", true, true) ||
 			bodiesAround(view, 0, len(view)-1, false)
 	}
 	if copiedAround(segments, i, i+1, "", true, true) {
@@ -214,6 +214,22 @@ func enclosing(segments []bash.Segment, i int) (end int, outer []bash.Segment) {
 	}
 	stand := bash.Segment{Shells: shells[:n-1], Pipe: segments[end-1].Pipe}
 	return end, append([]bash.Segment{stand}, segments[end:]...)
+}
+
+// finalCommand is where the stdout that reaches the tool result is written,
+// for a pipeline whose last stage starts at last. A group as that stage passes
+// the dump to every command in it, and only the last of them writes the tool
+// result, so `env | { tee /dev/stderr | cut -d= -f1; }` is read up to the cut.
+func finalCommand(view []bash.Segment, last int) int {
+	if len(view[last].Shells) <= len(view[0].Shells) {
+		return last
+	}
+	for k := len(view) - 1; k > last; k-- {
+		if len(view[k].Tokens) > 0 && !closes(view[k]) {
+			return k
+		}
+	}
+	return last
 }
 
 // closes reports whether a segment is a compound's closer alone.

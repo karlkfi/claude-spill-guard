@@ -233,6 +233,32 @@ func TestAReadInAGroupCopiedAroundTheFilterIsRefused(t *testing.T) {
 		"{ v=$( cat " + name + " ); } | cut -d= -f1":                                    true,
 		"{ v=$( cat " + name + " | cut -d= -f1 ); echo \"$v\" >&2; } | cut -d= -f1":     false,
 		"{ echo $( cat " + name + " | cut -d= -f1 ) | tee /dev/stderr; } | cut -d= -f1": false,
+		"{ cat " + name + "; } | { ( tee /dev/stderr ) | cut -d= -f1; }":                true,
+		"cat " + name + " | { tee /dev/stderr | cut -d= -f1; }":                         true,
+		"{ cat " + name + "; } | { cut -d= -f1 | sort; }":                               false,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if refused := stdout != ""; refused != wantRefused {
+				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
+			}
+		})
+	}
+}
+
+// A path is opened once and judged at every read of it (Q293).
+func TestEveryReadOfAGuardedPathIsJudged(t *testing.T) {
+	dir, name := dotenv(t)
+	for command, wantRefused := range map[string]bool{
+		"cat " + name + " | cut -d= -f1; cat " + name:                                                      true,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | tee /dev/stderr | cut -d= -f1":                 true,
+		"true | { cat " + name + "; } | cut -d= -f1; ( cat " + name + " ) | tee /dev/stderr | cut -d= -f1": true,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | sort | cut -d= -f1":                            false,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | cut -d= -f1":                                   false,
+		"{ cat " + name + "; } | cut -d= -f1; { cat " + name + "; } | cut -d= -f1":                         false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))

@@ -320,6 +320,20 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"cat <( env ) | cut -d= -f1":    true,
 		"( env ) | cut $(echo -d=) -f1": false,
 		"{ echo $( env | cut -d= -f1 ) | tee /dev/stderr; } | cut -d= -f1": false,
+		// A group as the last stage hands the dump to every command in it, and
+		// only the final one writes the tool result.
+		"env | { tee /dev/stderr | cut -d= -f1; }":             true,
+		"env | { ( tee /dev/stderr ) | cut -d= -f1; }":         true,
+		"env | ( tee /dev/stderr | cut -d= -f1 )":              true,
+		"{ env; } | { ( tee /dev/stderr ) | cut -d= -f1; }":    true,
+		"( env ) | { ( tee /dev/stderr ) | cut -d= -f1; }":     true,
+		"{ env; } | ( tee /dev/stderr | cut -d= -f1 )":         true,
+		"true | { env; } | { tee /dev/stderr | cut -d= -f1; }": true,
+		"{ env; } | { cat >&2 | cut -d= -f1; }":                true,
+		"env | { ( cut -d= -f1 ) | sort; }":                    false,
+		"{ env; } | { cut -d= -f1 | sort; }":                   false,
+		"( env ) | ( cut -d= -f1 | sort )":                     false,
+		"env | { tee /dev/stderr; }":                           false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			_, stdout, _ := drive(t, bashCall(t, command, t.TempDir()))
