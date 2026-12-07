@@ -272,7 +272,7 @@ Both are best-effort — a sink that cannot be written must never change the ver
 **A payload that does not decode at all still blocks on exit 2.** Not JSON, no event, an event this binary cannot withhold at: that is not a scanner failing to resolve an operand, it is the hook being invoked wrongly, and it is the signal that says a broken install is broken.
 0 of the 540 verdicts in the measured week were this.
 A compiled-in ruleset that will not load is the same signal, and Karl settled it as a broken install on 2026-11-27 (Q268): no call this binary sees can be scanned, so every call blocks on exit 2 and no override reaches it.
-It is loaded as soon as the payload decodes, ahead of the walk and the budget, because each of those returns before a scan and deferred on it when the load sat inside the scan.
+It is loaded as soon as the payload decodes, ahead of every return before the scan: with the load inside the scan, three of those returns deferred on it and an overridden refusal asked to confirm a scan that had no rules.
 `TestARulesetThatWillNotLoadBlocksEveryCall` drives every such return through a ruleset that does not compile.
 
 **The override is not consulted on a deferred call.** There is nothing to downgrade — the call is already proceeding — and a confirmation saying "approving sends what is named below" would be describing a call that was never stopped.

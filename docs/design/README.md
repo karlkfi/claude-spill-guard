@@ -937,7 +937,8 @@ These denies moved in the rows driven by hand, and the list is not exhaustive.
 That is the hook being invoked wrongly rather than a scanner failing to read something, and it is the signal that says a broken install is broken.
 A compiled-in ruleset that does not load is the same signal and blocks the same way: no call can be scanned, so deferring on it would switch the scanner off with one coverage line per call as the only trace.
 It is loaded as soon as the payload decodes, because a call that scans nothing, a walk the budget cut and a spent budget all return before the scan, and an overridden refusal whose walk was cut would otherwise ask the person to confirm a scan that had no rules.
-Loading the shipped set takes 0.73–0.78 ms on an M5 Max, three runs of a `go test -bench` over `rules.Load` on 2026-12-05, which those early calls now pay and every call that scans already did.
+That costs a call which scans nothing about 1.2 ms: over three rounds of 300 `hook` invocations on a `Read` naming no file, on an M5 Max on 2026-12-06, the median went from 5.23–5.39 ms on `main` to 6.45–6.57 ms, a load every call that scans already paid.
+The 0.73–0.78 ms a `go test -bench` over `rules.Load` reports is a warm loop's figure, not a process's.
 
 Why the split, measured over the week to 2026-09-05, 540 verdicts across 100 sessions on one machine:
 
