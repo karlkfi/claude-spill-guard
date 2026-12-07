@@ -187,6 +187,23 @@ func TestAReadCopiedAroundTheFilterIsRefused(t *testing.T) {
 	}
 }
 
+// A copy to a file leaves the class behind it, absolute or relative: a later
+// `cat copy.txt` is not a guarded path, and its contents match no rule (Q272).
+func TestAReadCopiedToAFileIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for _, copy := range []string{filepath.Join(t.TempDir(), "copy.txt"), "copy.txt"} {
+		t.Run(copy, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, "cat "+name+" | tee "+copy+" | cut -d= -f1", dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, "a dotenv file") {
+				t.Errorf("the reason does not name the class: %q", reason)
+			}
+		})
+	}
+}
+
 // And what the careful form keeps, which the environment case has nothing to
 // keep. `env | cut` leaves the values unexamined because there was never a
 // buffer; a filtered read of a file still opens it and still matches every

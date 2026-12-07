@@ -536,7 +536,7 @@ func TestCopiedAroundDoesNotReadThePassThroughList(t *testing.T) {
 			t.Fatal(err)
 		}
 		j := len(segments) - 1
-		if copiedAround(segments, 0, j, t.TempDir(), false) {
+		if copiedAround(segments, 0, j, t.TempDir(), false, false) {
 			t.Errorf("copiedAround(%q) = true", command)
 		}
 		if !unknownStage(segments, 0, j) {
@@ -636,7 +636,7 @@ func TestABodyIsJudgedByItsWritesForEveryCaller(t *testing.T) {
 			t.Fatal(err)
 		}
 		j := len(segments) - 1
-		if got := copiedAround(segments, 0, j, t.TempDir(), false); got != tc.copied {
+		if got := copiedAround(segments, 0, j, t.TempDir(), false, false); got != tc.copied {
 			t.Errorf("copiedAround(%q) = %v, want %v", tc.command, got, tc.copied)
 		}
 		if got := unknownStage(segments, 0, j); got != tc.grep {
