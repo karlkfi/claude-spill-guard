@@ -203,6 +203,75 @@ func TestAReadCopiedAroundTheFilterByAGroupIsRefused(t *testing.T) {
 	}
 }
 
+// A read in a group of its own is judged as that group (Q284).
+func TestAReadInAGroupCopiedAroundTheFilterIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for command, wantRefused := range map[string]bool{
+		"{ cat " + name + "; } | { tee /dev/stderr; } | cut -d= -f1":           true,
+		"true | { cat " + name + "; } | { cat >&2; } | cut -d= -f1":            true,
+		"{ cat " + name + "; } | cut -d= -f1":                                  false,
+		"true | { cat " + name + "; } | { cut -d= -f1; }":                      false,
+		"{ ( cat " + name + " ) | tee /dev/stderr; } | cut -d= -f1":            true,
+		"{ ( cat " + name + "; true ) | { tee /dev/stderr; }; } | cut -d= -f1": true,
+		"( ( cat " + name + "; true ) | tee /dev/stderr ) | cut -d= -f1":       true,
+		"{ ( cat " + name + "; true ) | cut -d= -f1; } | tee /dev/stderr":      false,
+		"{ cat " + name + " |\ntee /dev/stderr; } | cut -d= -f1":               true,
+		"{ echo $( cat " + name + " ) | tee /dev/stderr; } | cut -d= -f1":      true,
+		"cat " + name + " |\ncut -d= -f1":                                      false,
+		// A body is judged inside its substitution: an assignment, a `read`
+		// or an error message takes the words somewhere a filter after the
+		// group never sees.
+		"echo $( cat " + name + " ) | cut -d= -f1":                                      true,
+		"{ v=$( cat " + name + " ); echo \"$v\" >&2; } | cut -d= -f1":                   true,
+		"{ v=$( cat " + name + " ); echo \"$v\" | tee /dev/stderr; } | cut -d= -f1":     true,
+		"( v=$( cat " + name + " ); echo \"$v\" >&2 ) | cut -d= -f1":                    true,
+		"true | { v=$( cat " + name + " ); echo \"$v\" >&2; } | cut -d= -f1":            true,
+		"{ export v=$( cat " + name + " ); printenv v >&2; } | cut -d= -f1":             true,
+		"{ declare v=$( cat " + name + " ); echo \"$v\" >&2; } | cut -d= -f1":           true,
+		"{ read -r v < <( cat " + name + " ); echo \"$v\" >&2; } | cut -d= -f1":         true,
+		"cat $( cat " + name + " ) | cut -d= -f1":                                       true,
+		"{ v=$( cat " + name + " ); } | cut -d= -f1":                                    true,
+		"{ v=$( cat " + name + " | cut -d= -f1 ); echo \"$v\" >&2; } | cut -d= -f1":     false,
+		"{ echo $( cat " + name + " | cut -d= -f1 ) | tee /dev/stderr; } | cut -d= -f1": false,
+		"{ cat " + name + "; } | { ( tee /dev/stderr ) | cut -d= -f1; }":                true,
+		"cat " + name + " | { tee /dev/stderr | cut -d= -f1; }":                         true,
+		"{ cat " + name + "; } | { cut -d= -f1 | sort; }":                               false,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if refused := stdout != ""; refused != wantRefused {
+				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
+			}
+		})
+	}
+}
+
+// A path is opened once and judged at every read of it (Q293).
+func TestEveryReadOfAGuardedPathIsJudged(t *testing.T) {
+	dir, name := dotenv(t)
+	for command, wantRefused := range map[string]bool{
+		"cat " + name + " | cut -d= -f1; cat " + name:                                                      true,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | tee /dev/stderr | cut -d= -f1":                 true,
+		"true | { cat " + name + "; } | cut -d= -f1; ( cat " + name + " ) | tee /dev/stderr | cut -d= -f1": true,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | sort | cut -d= -f1":                            false,
+		"cat " + name + " | cut -d= -f1; cat " + name + " | cut -d= -f1":                                   false,
+		"{ cat " + name + "; } | cut -d= -f1; { cat " + name + "; } | cut -d= -f1":                         false,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if refused := stdout != ""; refused != wantRefused {
+				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
+			}
+		})
+	}
+}
+
 // Refused on a target the lexer reads as `>` rather than on the `>(…)` body,
 // as the `env` twin is; pinned for the same reason (Q279).
 func TestAReadIntoAProcessSubstitutionIsRefused(t *testing.T) {

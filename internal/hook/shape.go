@@ -3,6 +3,7 @@ package hook
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/karlkfi/claude-spill-guard/internal/bash"
@@ -148,13 +149,99 @@ func envDumped(segments []bash.Segment) string {
 // since a later `cat vars.txt` scans it, matches no rule and sends it (Q272).
 // The last stage is not read: whatever it copies, its stdout is the tool
 // result, and `env | cat` is allowed by the same reading.
+//
+// Inside a group the last stage's stdout is the group's, so it is read like any
+// other stage, and a dump that is the last stage there is judged again as the
+// group, one level out (Q284): `{ env; } | { tee /dev/stderr; } | cut -d= -f1`
+// puts the dump on stderr, and `true | { env; } | cut -d= -f1` does not.
 func lastInPipeline(segments []bash.Segment, i int) bool {
 	if segments[i].StdoutAway {
 		return true
 	}
-	view, last := pipelineFrom(segments, i)
-	return last == 0 || copiedAround(view, 0, last, "", true, true) ||
+	end, outer := enclosing(segments, i)
+	if outer == nil {
+		view, last := pipelineFrom(segments[:end], i)
+		return last == 0 || copiedAround(view, 0, finalCommand(view, last), "", true, true) ||
+			bodiesAround(view, 0, len(view)-1, false)
+	}
+	if copiedAround(segments, i, i+1, "", true, true) {
+		return true
+	}
+	// A statement-start group's `;` leaves its commands one pipe number, so
+	// only the separator after i says a stage reads it.
+	if i+1 >= end || !segments[i+1].Piped {
+		return lastInPipeline(outer, 0)
+	}
+	view, last := pipelineFrom(segments[:end], i)
+	if last == 0 {
+		return lastInPipeline(outer, 0)
+	}
+	return copiedAround(view, 0, len(view), "", true, true) ||
 		bodiesAround(view, 0, len(view)-1, false)
+}
+
+// enclosing is where the innermost shell segment i sits in ends, and the
+// segments from there on led by one standing for that shell as a stage: the
+// command a substitution interrupted, a compound's closer, or a stand-in
+// carrying its pipe number for a `( … )`, which has neither. outer is nil for
+// a segment in no shell, and for one in a substitution body, which is judged
+// inside the body: what its command does with the words -- print them, assign
+// them, name them in an error on stderr -- is not something the walk reads.
+//
+// The closer of `{ env; } | cut` is inside the group's shell and the closer
+// of `true | { env; } | cut` is outside it, so both places are looked at.
+func enclosing(segments []bash.Segment, i int) (end int, outer []bash.Segment) {
+	shells := segments[i].Shells
+	n := len(shells)
+	if n == 0 {
+		return len(segments), nil
+	}
+	end = i + 1
+	for end < len(segments) && len(segments[end].Shells) >= n &&
+		slices.Equal(segments[end].Shells[:n], shells) {
+		end++
+	}
+	if segments[i].Substitution == shells[n-1] {
+		return end, nil
+	}
+	switch {
+	case end-1 > i && closes(segments[end-1]) && len(segments[end-1].Shells) == n:
+		closer := segments[end-1]
+		closer.Shells = shells[:n-1]
+		return end - 1, append([]bash.Segment{closer}, segments[end:]...)
+	case end < len(segments) && closes(segments[end]) && slices.Equal(segments[end].Shells, shells[:n-1]):
+		return end, segments[end:]
+	}
+	stand := bash.Segment{Shells: shells[:n-1], Pipe: segments[end-1].Pipe}
+	return end, append([]bash.Segment{stand}, segments[end:]...)
+}
+
+// finalCommand is where the stdout that reaches the tool result is written,
+// for a pipeline whose last stage starts at last. A group as that stage passes
+// the dump to every command in it, and only the last of them writes the tool
+// result, so `env | { tee /dev/stderr | cut -d= -f1; }` is read up to the cut.
+func finalCommand(view []bash.Segment, last int) int {
+	if len(view[last].Shells) <= len(view[0].Shells) {
+		return last
+	}
+	for k := len(view) - 1; k > last; k-- {
+		if len(view[k].Tokens) > 0 && !closes(view[k]) {
+			return k
+		}
+	}
+	return last
+}
+
+// closes reports whether a segment is a compound's closer alone.
+func closes(s bash.Segment) bool {
+	if len(s.Tokens) != 1 || s.QuotedFrom[0] != bash.NotQuoted {
+		return false
+	}
+	switch s.Tokens[0] {
+	case "}", "done", "fi", "esac":
+		return true
+	}
+	return false
 }
 
 // pipelineFrom is segment i and the segments of the pipeline it writes into,
@@ -170,8 +257,8 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 // stage carries the pipeline on. A deeper segment the pipeline did not enter
 // is a substitution body of the stage after it, kept where bodyOf finds it.
 //
-// The depth is a count, so a dump inside a group of its own sits as deep as
-// the group after it and is not reached here (Q284).
+// The depth is a count, which is sound only because lastInPipeline hands this
+// nothing past the end of segment i's own shell.
 func pipelineFrom(segments []bash.Segment, i int) ([]bash.Segment, int) {
 	depth, pipe := len(segments[i].Shells), segments[i].Pipe
 	view := []bash.Segment{segments[i]}
