@@ -117,6 +117,26 @@ var dotenvTemplates = map[string]bool{
 // guardedClass names the class this path belongs to, in the words a reason
 // uses, or "" for a path outside it.
 //
+// It asks of the path as spelled and of where its symlinks lead, and either
+// being a member is enough: `notes.txt -> .aws/credentials` opens the
+// credentials, and `.env -> elsewhere` is named like them. A hard link or a
+// bind mount has nowhere to lead, so a credential file under another name that
+// way is still out -- membership is read off a name, and those give it only
+// the one the call spelled.
+func guardedClass(path string) string {
+	if class := classOf(path); class != "" {
+		return class
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		if class := classOf(real); class != "" {
+			return class + " reached through a symlink"
+		}
+	}
+	return ""
+}
+
+// classOf is guardedClass on the name alone.
+//
 // The parent directory is read for three of them because the basename alone is
 // ordinary: `config` and `credentials` and `config.json` are names anything
 // might have, and it is `.aws/credentials` rather than `credentials` that is
@@ -126,8 +146,10 @@ var dotenvTemplates = map[string]bool{
 // volume. Driven on APFS here, `.ENV`, `.git-credentialſ` and `.Kube/config`
 // (a Kelvin sign) each open the lowercase file. On a case-sensitive volume the
 // fold refuses a file literally named `.ENV`, which is credentials by the same
-// convention.
-func guardedClass(path string) string {
+// convention. A resolved path needs the fold as much: EvalSymlinks returns a
+// link's target as the link spells it, so `-> .AWS/Credentials` comes back in
+// that case whatever the directory on disk is called.
+func classOf(path string) string {
 	base := foldCase(filepath.Base(path))
 	dir := foldCase(filepath.Base(filepath.Dir(path)))
 	switch {
