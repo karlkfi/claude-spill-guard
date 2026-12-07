@@ -153,7 +153,8 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 		return true
 	}
 	view, last := pipelineFrom(segments, i)
-	return last == 0 || copiedAround(view, 0, last, "", true, true)
+	return last == 0 || copiedAround(view, 0, last, "", true, true) ||
+		bodiesAround(view, 0, len(view)-1, false)
 }
 
 // pipelineFrom is segment i and the segments of the pipeline it writes into,

@@ -565,6 +565,12 @@ type Substitution struct {
 	Body  string
 	Start int
 	End   int
+	// Quoted is a substitution inside double quotes, which the segmenter
+	// leaves in its word rather than splitting out.
+	Quoted bool
+	// Arithmetic is a `$((…))`, which only substitutionSpans reports, with
+	// Body its inner expression.
+	Arithmetic bool
 }
 
 // CommandSubstitutionSpans is CommandSubstitutions with each body's position,
@@ -576,6 +582,13 @@ type Substitution struct {
 // identical bodies written at different points in one string are
 // indistinguishable without it (Q147, upstream's Q169).
 func CommandSubstitutionSpans(text string, quotes bool) []Substitution {
+	return substitutionSpans(text, quotes, false)
+}
+
+// substitutionSpans is CommandSubstitutionSpans, reporting each arithmetic
+// expansion as well when arith is set, which a reader of the substitutions an
+// expression holds needs and the queue of bodies to run does not.
+func substitutionSpans(text string, quotes, arith bool) []Substitution {
 	var bodies []Substitution
 	inSingle, inDouble := false, false
 	for i, n := 0, len(text); i < n; {
@@ -609,14 +622,19 @@ func CommandSubstitutionSpans(text string, quotes bool) []Substitution {
 		}
 		if c == '$' && i+1 < n && text[i+1] == '(' {
 			if i+2 < n && text[i+2] == '(' {
-				i = skipBalancedParens(text, i+1) // `$((…))` arithmetic
+				end := skipBalancedParens(text, i+1) // `$((…))` arithmetic
+				if arith && end-2 > i+3 && strings.HasSuffix(text[:end], "))") {
+					bodies = append(bodies, Substitution{Body: text[i+3 : end-2], Start: i, End: end,
+						Quoted: inDouble, Arithmetic: true})
+				}
+				i = end
 				continue
 			}
 			body, end, ok := scanDollarParen(text, i+2)
 			if !ok {
 				break // unterminated -> stop
 			}
-			bodies = append(bodies, Substitution{body, i, end})
+			bodies = append(bodies, Substitution{Body: body, Start: i, End: end, Quoted: inDouble})
 			i = end
 			continue
 		}
@@ -625,7 +643,7 @@ func CommandSubstitutionSpans(text string, quotes bool) []Substitution {
 			if !ok {
 				break // unterminated -> stop
 			}
-			bodies = append(bodies, Substitution{body, i, end})
+			bodies = append(bodies, Substitution{Body: body, Start: i, End: end, Quoted: inDouble})
 			i = end
 			continue
 		}

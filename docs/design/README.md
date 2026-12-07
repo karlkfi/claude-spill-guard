@@ -1774,6 +1774,10 @@ A `>(…)` is a copy of what the stage writes, and `| tee >(cat >&2) |` stays re
 The body of a `<(…)` is not inert, though: it inherits the stage's stdin, which is the grep's output, and driven on bash 5.3.15 `echo hi | cat <(cat >&2)` prints `hi` on stderr, as `| grep -v -f <(cat > /dev/stderr) |` put a planted key there.
 So each segment of the body has to pass what a stage passes, and `echo` and `printf` without `-v`, which read nothing, are on the list for that.
 A body that writes anywhere but its stdout is refused by `copiedAround`, which `env` reaches too; what a body runs is judged for the grep alone, beside the stage list.
+A command substitution on a stage reads the same stdin, and driven on bash 5.3.15 `grep -rn pat dir | grep -v "$(cat >&2)" | spill-guard filter` and `env | cut -d"$(cat >&2)" -f1` each put what they read on stderr (Q274).
+So `bodiesAround` reads every stage's bodies, the last stage's and the filter's own included, and a `tee` or `dd` operand in a body counts as a write.
+A body still inside a word -- a quoted `$(…)`, a backtick, or a quoted `$((…))` that holds one -- is on the segment's `Held`, which `internal/bash` reads from the command rather than from the word, because the word has lost its quotes: read from the word, `"a'$(cat >&2)'b"` looked single-quoted and was allowed, and `'$(foo)'` looked live and was refused.
+A `${ …; }` is still found in the word, so a single-quoted `'${ x; }'` is refused too.
 So on the `env` path a body is read as a stage is there, and `env | grep -f <(printf -v "a[SUB]" x) | cut` is allowed, as `env | awk '{print > "/dev/stderr"}' | cut` already is: an under-fire of the same kind, accepted on the same terms.
 
 The rule for what a body runs is about the class rather than its spellings, because the spellings kept arriving: a quoted `$(…)`, a backtick and a bash 5.3 `${ …; }` stay inside their word rather than becoming segments, and each put the matches on stderr in review of #297.
