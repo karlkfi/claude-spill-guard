@@ -58,6 +58,47 @@ func TestAReaderSOperandIsOpenedAndScanned(t *testing.T) {
 	}
 }
 
+// A substitution inside `$((…))` runs, quoted or not, and bash 5.3.15 puts what
+// it read in the arithmetic error (Q286). Unquoted, the segmenter has already
+// split a `$(…)` out of the word, so the body is read twice; the finding must
+// still be reported as often as a plain read reports it.
+func TestASubstitutionInArithmeticIsScanned(t *testing.T) {
+	dir, name := planted(t)
+	_, plain, _ := drive(t, bashCall(t, "cat "+name, dir))
+	want := strings.Count(reasonOf(t, plain), "aws-access-key-id")
+	for _, command := range []string{
+		`echo "$(( $(cat ` + name + `) ))"`,
+		"echo \"$(( `cat " + name + "` ))\"",
+		"echo $(( `cat " + name + "` ))",
+		`echo $(( $(cat ` + name + `) ))`,
+		`echo "$(( $(( $(cat ` + name + `) )) + 1 ))"`,
+		`x=$(( '$(cat ` + name + `)' ))`,
+		`echo "$(( $(echo ')' >/dev/null; cat ` + name + `) ))"`,
+		`echo "$(( $(echo '(' >/dev/null; cat ` + name + `) ))"`,
+		`echo "$(( $(cat ` + name + `; echo ")") ))"`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if got := strings.Count(reasonOf(t, stdout), "aws-access-key-id"); got != want {
+				t.Errorf("the rule is named %d times, want %d: %q", got, want, stdout)
+			}
+		})
+	}
+	for _, command := range []string{
+		`echo "$(( 1 + 2 ))"`,
+		`echo "$(( \$(cat ` + name + `) ))"`,
+	} {
+		t.Run(command, func(t *testing.T) {
+			if code, stdout, _ := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" {
+				t.Errorf("got exit %d and %q, want no verdict", code, stdout)
+			}
+		})
+	}
+}
+
 // Q215's four rows. BSD sed takes the empty token after -i as the backup
 // suffix, and reading it as the script made `'s/a/${X}/'` an operand that
 // expands at run time, so the call was deferred and recorded. Each row must

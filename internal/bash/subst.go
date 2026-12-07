@@ -517,8 +517,12 @@ func dqExpansionEnd(text string, i int) int {
 // Returns the inner command string of each `$(…)` and backtick substitution
 // appearing in an UNQUOTED or DOUBLE-QUOTED context -- the two contexts where
 // bash performs command substitution. A substitution inside single quotes is a
-// literal and is skipped, matching bash; `$((…))` arithmetic (no command
-// inside) is skipped too.
+// literal and is skipped, matching bash.
+//
+// A `$((…))` body expands the way an unquoted heredoc body does, so its
+// substitutions are returned with quotes read as text: driven on bash 5.3.15,
+// `echo "$(( $(cmd) ))"` and a backtick in an unquoted `$((…))` both run cmd
+// (Q286, upstream's Q362).
 //
 // Scans the RAW command string, never the tokens: the lexer strips the quotes,
 // losing the single-versus-double distinction that decides whether a `$(…)` even
@@ -622,10 +626,22 @@ func substitutionSpans(text string, quotes, arith bool) []Substitution {
 		}
 		if c == '$' && i+1 < n && text[i+1] == '(' {
 			if i+2 < n && text[i+2] == '(' {
-				end := skipBalancedParens(text, i+1) // `$((…))` arithmetic
-				if arith && end-2 > i+3 && strings.HasSuffix(text[:end], "))") {
+				end := arithEnd(text, i)
+				closed := end > 0 && end-2 > i+3 && strings.HasSuffix(text[:end], "))")
+				if end < 0 {
+					end = n
+				}
+				switch {
+				case closed && arith:
 					bodies = append(bodies, Substitution{Body: text[i+3 : end-2], Start: i, End: end,
 						Quoted: inDouble, Arithmetic: true})
+				case closed:
+					for _, sub := range substitutionSpans(text[i+3:end-2], false, false) {
+						sub.Start += i + 3
+						sub.End += i + 3
+						sub.Quoted = inDouble
+						bodies = append(bodies, sub)
+					}
 				}
 				i = end
 				continue
@@ -650,6 +666,50 @@ func substitutionSpans(text string, quotes, arith bool) []Substitution {
 		i++
 	}
 	return bodies
+}
+
+// arithEnd reports the index just past the paren closing the `$((` at text[i],
+// or -1 when nothing closes it.
+//
+// A nested `$(…)` or backtick body is stepped over by its own scanner, so a
+// quoted paren in it is not counted: `"$(( $(echo ')'; cat f) ))"` runs cat
+// under bash 5.3.15, and counting every paren ended the span at the `')'`.
+func arithEnd(text string, i int) int {
+	depth := 0
+	for j := i + 1; j < len(text); {
+		switch c := text[j]; {
+		case c == '\\':
+			j += 2
+		case strings.HasPrefix(text[j:], "$(("):
+			if j = arithEnd(text, j); j < 0 {
+				return -1
+			}
+		case strings.HasPrefix(text[j:], "$("):
+			_, end, ok := scanDollarParen(text, j+2)
+			if !ok {
+				return -1
+			}
+			j = end
+		case c == '`':
+			_, end, ok := scanBackticks(text, j+1)
+			if !ok {
+				return -1
+			}
+			j = end
+		case c == '(':
+			depth++
+			j++
+		case c == ')':
+			depth--
+			j++
+			if depth == 0 {
+				return j
+			}
+		default:
+			j++
+		}
+	}
+	return -1
 }
 
 // UnstrippedSubstBodies swaps each substitution body in subs for its text in
