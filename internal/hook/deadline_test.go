@@ -894,3 +894,44 @@ func TestAWalkTheDeadlineCutsHasWhatItCollectedScanned(t *testing.T) {
 		})
 	}
 }
+
+// A deadline that has already arrived starts no scan, as a spent budget does
+// not. A walk cut by its context hands that context on, and with both of the
+// select's cases ready a scan that got going would be decided by which Go
+// picked. Asserted on whether the scan began at all, which is what the guard
+// decides, rather than on a verdict the race usually gets right anyway.
+func TestADeadlineAlreadyArrivedStartsNoScan(t *testing.T) {
+	set, err := rules.Load(embedded.Shipped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	began := make(chan struct{}, 1)
+	pace := func(string) {
+		select {
+		case began <- struct{}{}:
+		default:
+		}
+	}
+	buffers := []target{text(commandLabel, []byte("AWS_ACCESS_KEY_ID="+secret))}
+	if got, finished := within(ended, pace, set, buffers, nil, PreToolUse, unhurried); finished || len(got.findings) > 0 {
+		t.Fatalf("within finished=%v with %d finding(s), want nothing from a deadline already past", finished, len(got.findings))
+	}
+	select {
+	case <-began:
+		t.Fatal("the scan began after the deadline had arrived")
+	case <-time.After(time.Second):
+	}
+
+	// The control: the same call with the deadline ahead does begin, so the
+	// silence above is the guard and not a pace nothing calls.
+	if _, finished := within(context.Background(), pace, set, buffers, nil, PreToolUse, unhurried); !finished {
+		t.Fatal("the control did not finish")
+	}
+	select {
+	case <-began:
+	default:
+		t.Fatal("the control never called pace, so the first arm could not have seen a scan begin")
+	}
+}
