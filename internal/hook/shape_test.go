@@ -291,6 +291,18 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"{ { env; } | cut -d= -f1; }":                                   false,
 		"{ { env; }; } | cut -d= -f1":                                   false,
 		"{ env > /dev/null; } | cut -d= -f1":                            false,
+		// A `( … )` has no closer, so whether a `|` follows it is read off
+		// the segment after it rather than off any flag of its own.
+		"{ ( env ) | tee /dev/stderr; } | cut -d= -f1":              true,
+		"{ ( env; true ) | tee /dev/stderr; } | cut -d= -f1":        true,
+		"{ ( true; env ) | tee /dev/stderr; } | cut -d= -f1":        true,
+		"{ ( env; true ) | { tee /dev/stderr; }; } | cut -d= -f1":   true,
+		"( ( env; true ) | tee /dev/stderr ) | cut -d= -f1":         true,
+		"{ { env; true; } | tee /dev/stderr; } | cut -d= -f1":       true,
+		"{ ( env ); true | sort; } | tee /dev/stderr | cut -d= -f1": true,
+		"{ env & true; } | tee /dev/stderr | cut -d= -f1":           true,
+		"{ ( env; true ) | cut -d= -f1; } | tee /dev/stderr":        false,
+		"{ ( env ); tee /dev/stderr; } | cut -d= -f1":               false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			_, stdout, _ := drive(t, bashCall(t, command, t.TempDir()))

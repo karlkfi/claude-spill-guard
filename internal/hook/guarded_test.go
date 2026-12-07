@@ -207,10 +207,14 @@ func TestAReadCopiedAroundTheFilterByAGroupIsRefused(t *testing.T) {
 func TestAReadInAGroupCopiedAroundTheFilterIsRefused(t *testing.T) {
 	dir, name := dotenv(t)
 	for command, wantRefused := range map[string]bool{
-		"{ cat " + name + "; } | { tee /dev/stderr; } | cut -d= -f1": true,
-		"true | { cat " + name + "; } | { cat >&2; } | cut -d= -f1":  true,
-		"{ cat " + name + "; } | cut -d= -f1":                        false,
-		"true | { cat " + name + "; } | { cut -d= -f1; }":            false,
+		"{ cat " + name + "; } | { tee /dev/stderr; } | cut -d= -f1":           true,
+		"true | { cat " + name + "; } | { cat >&2; } | cut -d= -f1":            true,
+		"{ cat " + name + "; } | cut -d= -f1":                                  false,
+		"true | { cat " + name + "; } | { cut -d= -f1; }":                      false,
+		"{ ( cat " + name + " ) | tee /dev/stderr; } | cut -d= -f1":            true,
+		"{ ( cat " + name + "; true ) | { tee /dev/stderr; }; } | cut -d= -f1": true,
+		"( ( cat " + name + "; true ) | tee /dev/stderr ) | cut -d= -f1":       true,
+		"{ ( cat " + name + "; true ) | cut -d= -f1; } | tee /dev/stderr":      false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))

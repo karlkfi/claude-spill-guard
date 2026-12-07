@@ -154,7 +154,8 @@ A `{ …; }` or `( … )` as a later stage is one stage, and every command in it
 `env | ( cut -d= -f1; true ) | sort` is allowed now, where the same renumbering left `env` reading as the last stage.
 A dump in a group of its own is judged as that group, one level out, so `{ env; } | { tee /dev/stderr; } | cut -d= -f1` is refused and `true | { env; } | cut -d= -f1` is allowed; before Q284 the walk compared how deep a segment sat rather than which group it sat in, so the first read the `tee` group as the dump's own level and stopped short of the `tee`, and the second stopped at the group's closer and refused the careful form.
 Inside a group the last stage is read like any other, since its stdout is the group's, so `{ env | tee /dev/stderr; } | cut -d= -f1` is refused too.
-Re-taken on 2026-12-06 over 308,150 real `Bash` calls in 3,736 transcript files, 18 were refused before and the same 18 after, with 23 left out as unsegmentable, while three planted group shapes moved.
+Whether a stage in the group reads the dump is read off the separator before the next segment, `Segment.Piped`, because nothing else says it there: a group piped as a whole gives every command in it one pipe number, and a `( … )` leaves no closer to carry a flag, so `{ ( env ) | tee /dev/stderr; } | cut -d= -f1` was allowed at this change's first head and is refused now.
+Re-taken on 2026-12-06 over 308,408 real `Bash` calls in 3,736 transcript files, 18 were refused before and the same 18 after, with 23 left out as unsegmentable, while planted group shapes moved both ways.
 A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/stderr' | cut -d= -f1` is still allowed.
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
 The last stage is not read, because its stdout is the tool result whatever it copies, so `env | cat` is still allowed.

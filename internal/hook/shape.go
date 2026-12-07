@@ -168,8 +168,8 @@ func lastInPipeline(segments []bash.Segment, i int) bool {
 		return true
 	}
 	// A statement-start group's `;` leaves its commands one pipe number, so
-	// only the separator after i, which Forked carries, says a stage reads it.
-	if !segments[i].Forked || segments[i].LastStage {
+	// only the separator after i says a stage reads it.
+	if i+1 >= end || !segments[i+1].Piped {
 		return lastInPipeline(outer, 0)
 	}
 	view, last := pipelineFrom(segments[:end], i)

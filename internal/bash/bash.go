@@ -195,6 +195,13 @@ type Segment struct {
 	// holds either. It is read from the raw string, so a `'$(…)'` is not one
 	// and the `$(…)` in `"a'$(…)'b"` is. setHeld says what fails closed.
 	Held []string
+	// Piped is true when the separator before this segment is `|` or `|&`,
+	// reading past a subshell's parens: g in both `f | g` and `(f) | (g)`,
+	// and the first command of a `{ … }` piped into. A substitution body takes
+	// the command's. Pipe cannot say it inside a group piped as a whole,
+	// which numbers every command in it alike, and neither can Forked after a
+	// `( … )`, whose closing paren no segment carries. This port's.
+	Piped bool
 }
 
 // definitionPrefix is whether a function definition can stand behind word:
@@ -257,7 +264,8 @@ type interrupted struct {
 	shells                   int
 	// word is whether the last of cur is the word the substitution sits in. A
 	// redirect's target is not in cur, and a process substitution ends its word.
-	word bool
+	word  bool
+	piped bool
 }
 
 // ProcessSubstitution is the word a `<(…)` or `>(…)` holds in its command. Bash
@@ -408,6 +416,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		paren     int
 		pipe      int
 		prevSep   string
+		piped     bool
 		// The subshells open at this point, numbered in the order they
 		// opened, which is what Segment.Shells reports.
 		shells []int
@@ -458,7 +467,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 	)
 	openSubstitution := func(word bool) {
 		stack = append(stack, interrupted{cur, curRedir, curInputs, curQF, pipe, prevSep,
-			lead, fds, closed, closedParens, lastClose, compoundPos, len(shells), word})
+			lead, fds, closed, closedParens, lastClose, compoundPos, len(shells), word, piped})
 		cur, curQF, curRedir, curInputs = nil, nil, nil, nil
 		fds, closed, closedParens, lastClose = descriptors{}, nil, nil, false
 		pipes++
@@ -520,7 +529,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				segs = append(segs, Segment{cur, curRedir, curInputs, persists,
 					conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 					append([]int(nil), shells...), forked(lead, t),
-					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file(), nil})
+					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped})
 				cur, curQF, curRedir, curInputs = nil, nil, nil, nil
 			}
 			lastClose = false
@@ -629,7 +638,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				f := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
 				cur, curRedir, curInputs, curQF = f.cur, f.curRedir, f.curInputs, f.curQF
-				pipe, prevSep, lead, fds = f.pipe, f.prevSep, f.lead, f.fds
+				pipe, prevSep, lead, fds, piped = f.pipe, f.prevSep, f.lead, f.fds, f.piped
 				closed, closedParens, lastClose = f.closed, f.closedParens, f.lastClose
 				compoundPos = f.compoundPos
 				i++
@@ -648,6 +657,9 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				pipe = pipes
 			}
 			prevSep, lead = t, t
+			if t != "(" && t != ")" {
+				piped = isPipe(t)
+			}
 			compoundPos = true
 			coproc = false
 			i++
@@ -797,7 +809,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		segs = append(segs, Segment{cur, curRedir, curInputs, paren == 0 && !isPipe(prevSep),
 			conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 			append([]int(nil), shells...), forked(lead, ""),
-			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file(), nil})
+			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file(), nil, piped})
 	}
 	// An unterminated substitution: the commands it interrupted still ran.
 	for n := len(stack) - 1; n >= 0; n-- {
@@ -806,7 +818,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			segs = append(segs, Segment{f.cur, f.curRedir, f.curInputs, false,
 				conditional(f.prevSep), inCaseArm(clauses), f.pipe, f.curQF,
 				append([]int(nil), shells[:min(f.shells, len(shells))]...), forked(f.lead, ""),
-				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file(), nil})
+				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file(), nil, f.piped})
 		}
 	}
 	for k := range segs {
