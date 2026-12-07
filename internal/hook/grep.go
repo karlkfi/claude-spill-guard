@@ -529,19 +529,18 @@ func bodyWrites(body bash.Segment) bool {
 // >&2)" | spill-guard filter` each put what they read on stderr (Q274).
 //
 // A body bash.Segments split out sits ahead of its stage, where bodyOf finds
-// it. One inside a word -- quoted, a backtick, or a bash 5.3 `${ …; }` -- stays
-// in the stage's token, so the word is read here.
+// it; one a word holds is on the stage's Held.
 func bodiesAround(segments []bash.Segment, i, j int, grep bool) bool {
 	for k := i + 1; k <= j && k < len(segments); k++ {
 		s := segments[k]
 		if s.Pipe != segments[i].Pipe || !downstream(segments, i, k) {
 			continue
 		}
-		if substitutedAround(segments, i, k) || grep && unknownBody(segments, i, k) {
+		if substitutedAround(segments, i, k) || grep && unknownBody(segments, i, k) || heldBodies(s, grep) {
 			return true
 		}
-		for _, tok := range s.Tokens {
-			if wordBodies(tok, grep) {
+		for _, body := range bodyOf(segments, i, k) {
+			if heldBodies(body, grep) {
 				return true
 			}
 		}
@@ -549,18 +548,21 @@ func bodiesAround(segments []bash.Segment, i, j int, grep bool) bool {
 	return false
 }
 
-// wordBodies reports whether a substitution a word still holds would be
-// refused as a split-out body is. A `${ …; }` or `${| …; }` is refused
-// outright, since nothing here scans one, and so is a body that holds another
-// expansion, as unknownBody refuses it.
-func wordBodies(tok string, grep bool) bool {
-	for _, open := range []string{"${ ", "${\t", "${\n", "${|"} {
-		if strings.Contains(tok, open) {
-			return true
+// heldBodies reports whether a substitution a segment's words hold would be
+// refused as a split-out body is. A body that holds another expansion is
+// refused, as unknownBody refuses one, and so is a word holding a `${ …; }` or
+// `${| …; }`, which nothing here scans; that test reads the word after its
+// quotes are gone, so a `'${ '` is refused too.
+func heldBodies(s bash.Segment, grep bool) bool {
+	for _, tok := range s.Tokens {
+		for _, open := range []string{"${ ", "${\t", "${\n", "${|"} {
+			if strings.Contains(tok, open) {
+				return true
+			}
 		}
 	}
-	for _, sub := range bash.CommandSubstitutionSpans(tok, true) {
-		segs, err := bash.Segments(sub.Body)
+	for _, held := range s.Held {
+		segs, err := bash.Segments(held)
 		if err != nil {
 			return true
 		}

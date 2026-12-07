@@ -661,6 +661,8 @@ func TestASubstitutionInAStageIsReadAsABody(t *testing.T) {
 		`grep -rn foo . | grep -v "${ cat >&2; }" | spill-guard filter`,
 		`grep -rn foo . | grep -v "${| cat >&2; }" | spill-guard filter`,
 		`grep -rn foo . | grep -v "$(awk 1)" | spill-guard filter`,
+		`grep -rn foo . | grep -v "a'$(cat >&2)'b" | spill-guard filter`,
+		`grep -rn foo . | grep -v "$(( $(cat >&2) ))" | spill-guard filter`,
 		// The filter's own stage reads the matches too.
 		`grep -rn foo . | spill-guard filter "$(cat >&2)"`,
 	} {
@@ -672,6 +674,9 @@ func TestASubstitutionInAStageIsReadAsABody(t *testing.T) {
 		"grep -rn foo . | grep -v nomatch | spill-guard filter",
 		`grep -rn foo . | grep -v "$(echo nomatch)" | spill-guard filter`,
 		`grep -rn foo . | grep -v "$((1+1))" | spill-guard filter`,
+		`grep -rn foo . | grep -v '$(foo)' | spill-guard filter`,
+		"grep -rn foo . | grep -v '`date`' | spill-guard filter",
+		`grep -rn foo . | grep -v "\$(cat >&2)" | spill-guard filter`,
 	} {
 		t.Run(command+" is allowed", func(t *testing.T) {
 			allowed(t, bashCall(t, command, dir))

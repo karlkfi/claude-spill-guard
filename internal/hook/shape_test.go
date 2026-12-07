@@ -236,6 +236,15 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		`env | cut -d= -f"$(echo 1)"`:               false,
 		`env | grep "^$(whoami)" | cut -d= -f1`:     false,
 		`env | cut -d= -f"$((0+1))"`:                false,
+		// Quoting is read from the command, not from the word it leaves.
+		`env | grep -v "a'$(cat >&2)'b" | cut -d= -f1`:       true,
+		`env | cut -d$(echo "$(cat >&2)") -f1 | sort`:        true,
+		"env | cut -d= -f$(echo `cat >&2`) | sort":           true,
+		`env | cut -d= -f"$(( $(cat >&2; echo 1) ))" | sort`: true,
+		`env | cut -d= -f"$(( '$(cat >&2)' ))" | sort`:       true,
+		`env | grep -v '$(cat >&2)' | cut -d= -f1`:           false,
+		`env | grep -v $'$(cat >&2)' | cut -d= -f1`:          false,
+		"env | grep -v '`cat >&2`' | cut -d= -f1":            false,
 		// A group as a later stage is read whole, though a `;` in it renumbers
 		// the stages behind it (Q275).
 		"env | { tee /dev/stderr; } | cut -d= -f1":            true,

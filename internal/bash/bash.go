@@ -190,6 +190,11 @@ type Segment struct {
 	// or "" when they leave it anywhere else, as StdoutAway reads them: `>a`,
 	// `2>&1 >a`, `&>a` and `1<>a` all give a, and `2>a` and `>a >&2` do not.
 	StdoutFile string
+	// Held is the text of each substitution this segment's words hold rather
+	// than split out: a quoted `$(…)`, a backtick, and a quoted `$((…))` that
+	// holds either. It is read from the raw string, so a `'$(…)'` is not one
+	// and the `$(…)` in `"a'$(…)'b"` is. setHeld says what fails closed.
+	Held []string
 }
 
 // definitionPrefix is whether a function definition can stand behind word:
@@ -363,7 +368,7 @@ func conditional(sep string) string {
 //
 // An error means the command could not be read, and every caller treats that as
 // "do not judge this string".
-func Segments(cmd string) ([]Segment, error) { return segments(cmd, true) }
+func Segments(cmd string) ([]Segment, error) { return withHeld(cmd, true) }
 
 // SegmentsOfStripped is Segments for a string whose heredoc bodies have already
 // been taken out. Upstream's tokenize_command takes a `heredocs` flag for the
@@ -376,7 +381,7 @@ func Segments(cmd string) ([]Segment, error) { return segments(cmd, true) }
 // body. Driven on this segmenter -- `cat <<EOF\nbody\nEOF\ncd sub && cat x`
 // stripped own-level and re-stripped comes back as `cat` alone, with the `cd`
 // and the read after it gone.
-func SegmentsOfStripped(cmd string) ([]Segment, error) { return segments(cmd, false) }
+func SegmentsOfStripped(cmd string) ([]Segment, error) { return withHeld(cmd, false) }
 
 func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 	if strings.TrimSpace(cmd) == "" {
@@ -515,7 +520,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 				segs = append(segs, Segment{cur, curRedir, curInputs, persists,
 					conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 					append([]int(nil), shells...), forked(lead, t),
-					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file()})
+					lastStage(lead, t, lastClose), "", "", fds.away(), fds.here, fds.file(), nil})
 				cur, curQF, curRedir, curInputs = nil, nil, nil, nil
 			}
 			lastClose = false
@@ -792,7 +797,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 		segs = append(segs, Segment{cur, curRedir, curInputs, paren == 0 && !isPipe(prevSep),
 			conditional(prevSep), inCaseArm(clauses), pipe, curQF,
 			append([]int(nil), shells...), forked(lead, ""),
-			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file()})
+			lastStage(lead, "", lastClose), "", "", fds.away(), fds.here, fds.file(), nil})
 	}
 	// An unterminated substitution: the commands it interrupted still ran.
 	for n := len(stack) - 1; n >= 0; n-- {
@@ -801,7 +806,7 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			segs = append(segs, Segment{f.cur, f.curRedir, f.curInputs, false,
 				conditional(f.prevSep), inCaseArm(clauses), f.pipe, f.curQF,
 				append([]int(nil), shells[:min(f.shells, len(shells))]...), forked(f.lead, ""),
-				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file()})
+				lastStage(f.lead, "", f.lastClose), "", "", f.fds.away(), f.fds.here, f.fds.file(), nil})
 		}
 	}
 	for k := range segs {
