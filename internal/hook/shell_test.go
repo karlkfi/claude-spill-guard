@@ -607,6 +607,13 @@ func TestAReservedWordAfterATestStartsACommand(t *testing.T) {
 		"if false; then :; elif [[ -f k1.env ]] then cat k1.env; fi",
 		"if false; then [[ -f k1.env ]] elif cat k1.env; then :; fi",
 		"if [[ -f k1.env && ( -f k1.env ) ]] then cat k1.env; fi",
+		"if [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"while [[ -f k1.env ]] do if [[ -f k1.env ]] then cat k1.env; fi; break; done",
+		"if false; then [[ -f k1.env ]] else if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"if [[ -f k1.env ]] then while [[ -f k1.env ]] do cat k1.env; break; done; fi",
+		"if [[ -f k1.env ]] then if [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi; fi",
+		"if false; then :; elif [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"until [[ ! -f k1.env ]] do [[ -f k1.env ]] && cat k1.env; break; done",
 	} {
 		for shell, set := range map[string]func(*testing.T){"bash": bashShell, "zsh": func(t *testing.T) { shellNamed(t, "zsh") }} {
 			t.Run(command+"/"+shell, func(t *testing.T) {
@@ -614,6 +621,20 @@ func TestAReservedWordAfterATestStartsACommand(t *testing.T) {
 				_, stdout, _ := drive(t, bashCall(t, command, dir))
 				if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
 					t.Errorf("reason = %q, want the rule named", reason)
+				}
+			})
+		}
+	}
+	// A `then` in argument position opens no test, so neither shell opens k1.env.
+	for _, command := range []string{
+		"echo then [[ x ]] then cat k1.env",
+		"printf %s then [[ x ]] else cat k1.env",
+	} {
+		for shell, set := range map[string]func(*testing.T){"bash": bashShell, "zsh": func(t *testing.T) { shellNamed(t, "zsh") }} {
+			t.Run("control: "+command+"/"+shell, func(t *testing.T) {
+				set(t)
+				if code, stdout, stderr := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" || stderr != "" {
+					t.Errorf("exit %d, stdout %q, stderr %q, want a silent allow", code, stdout, stderr)
 				}
 			})
 		}

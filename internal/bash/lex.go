@@ -1169,6 +1169,7 @@ func splitAfterTest(tokens []string, quotedFrom []int) ([]string, []int) {
 				if j := i + 1; j < len(tokens) && quotedFrom[j] == NotQuoted && testFollowers[tokens[j]] {
 					out = append(out, ";")
 					outQF = append(outQF, NotQuoted)
+					cmdPos = true
 				}
 			}
 		case cmdPos && plain && t == "[[":

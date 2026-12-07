@@ -653,6 +653,8 @@ func TestSegmentsCutAfterATest(t *testing.T) {
 			[][]string{{"if", "x"}, {"then", "[[", "a", "]]"}, {"else", "cat", "k"}, {"fi"}}},
 		{"echo [[ a ]] then cat k",
 			[][]string{{"echo", "[[", "a", "]]", "then", "cat", "k"}}},
+		{"if [[ a ]] then if [[ b ]] then cat k; fi; fi",
+			[][]string{{"if", "[[", "a", "]]"}, {"then", "if", "[[", "b", "]]"}, {"then", "cat", "k"}, {"fi"}, {"fi"}}},
 		{"echo then [[ a ]] then cat k",
 			[][]string{{"echo", "then", "[[", "a", "]]", "then", "cat", "k"}}},
 		{"printf %s then [[ a ]] else cat k",
