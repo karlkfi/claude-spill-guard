@@ -1960,6 +1960,18 @@ Named directories were already a record.
 Over 26,125 distinct real `Bash` commands from this machine, taken from the top-level `tool_use` blocks of its transcripts timestamped 2026-11-13 to 11-27, the reading matches 12, against 4,569 over the raw text; the 12 are nested quoting the lexer loses and one it cannot lex.
 Those are commands sessions on a bash machine wrote, so the count bounds what the reading costs in records and says nothing about what a zsh machine's sessions write.
 
+**Q221 is the same refusal for compounds, beside it in the same pass.** zsh runs forms bash has no grammar for, and the segmenter reads them as bash would, so the command inside lands behind a head no reader row knows.
+`bash.ZshOnlyCompound` records three: a word straight after `]]`, which is zsh's short `if`, `while` and `until` (`if [[ -f k ]] cat k`, `while [[ … ]] { … }`); `{ … } always { … }`; and `repeat N { … }`.
+A `)` or `))` head is not among them, because the segmenter splits there and `if ( true ) cat k` and `while (( 1 )) { cat k; break; }` already deny.
+Driven 2026-12-06 under zsh 5.9 against the `9d063de` build, thirteen spellings of the three printed the key with no verdict and no record, and each is a record now; bash 5.3.15 runs none of them.
+Over 333,578 `Bash` commands from every transcript on this machine, the reading adds no record: it matches none, and the 24 it cannot lex are records `ZshOnlyWord` already writes.
+A planted `if [[ -f k ]] cat k` and `{ true } always { cat k }` appended to the same set were each counted once.
+
+**A `then`, `do`, `else` or `elif` straight after `]]` is not one of them, because bash runs it too.** bash 5.3.15 prints the file for `if [[ -f k ]] then cat k; fi`, `while [[ -f k ]] do cat k; done`, `if x; then [[ -f k ]] else cat k; fi` and the `elif` forms, where `/bin/bash` 3.2.57 refuses all of them as a syntax error.
+On the `9d063de` build each crossed silent under either shell, `cat k` read as an operand of `[[`.
+The segmenter now cuts there as bash does, so the five driven spellings deny under both shells rather than defer under one; a raw-text pattern finds the shape in 3 of the 333,578 commands.
+Upstream's segmenter has no such cut.
+
 **`SHELL` inside a tool process does not say what the harness read.** bash rewrites it in its own process, so `printenv SHELL` in a `Bash` call reports `/opt/homebrew/bin/bash` on this machine while the hook, a child of the harness rather than of the tool shell, reads `/bin/zsh`.
 Both are correct and only the second is the ladder's input, so anyone cross-checking this section the first way concludes it is wrong.
 

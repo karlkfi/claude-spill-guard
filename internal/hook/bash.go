@@ -144,7 +144,11 @@ func bashTargets(command, cwd string, reach func(error)) ([]target, error) {
 		// passes of their own below.
 		if !toolShellIsBash() {
 			live := bash.StripComments(bash.StripHeredocBodies(cur.text, nil, false))
-			if shape := bash.ZshOnlyWord(live); shape != "" {
+			shape := bash.ZshOnlyWord(live)
+			if shape == "" {
+				shape = bash.ZshOnlyCompound(live)
+			}
+			if shape != "" {
 				note(fmt.Errorf("the command holds %s, and the Bash tool's shell is not "+
 					"bash, so which files it would read is not settled here", shape))
 			}

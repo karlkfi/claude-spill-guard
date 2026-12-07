@@ -83,6 +83,55 @@ func ZshOnlyWord(text string) string {
 
 var numericRange = regexp.MustCompile(`^[0-9]*-[0-9]*$`)
 
+// ZshOnlyCompound names the first compound in text that zsh runs and the
+// segmenter reads as bash would, or returns "". Each was driven on zsh 5.9
+// printing a file the hook never opened, and is a syntax error in bash:
+//
+//   - a word straight after `]]`, zsh's short `if`, `while` and `until`
+//     heads: `if [[ -f k ]] cat k`, `while [[ … ]] { … }`. A `)` or `))` head
+//     is not here: the segmenter splits there, and those deny already;
+//   - `{ … } always { … }`;
+//   - `repeat N { … }`, whose block the readers' `repeat` peel cannot reach.
+func ZshOnlyCompound(text string) string {
+	tokens, quotedFrom, err := lex(text)
+	if err != nil {
+		return "a command this cannot lex"
+	}
+	plain := func(i int) bool { return i < len(tokens) && quotedFrom[i] == NotQuoted }
+	for i, t := range tokens {
+		if !plain(i) {
+			continue
+		}
+		switch {
+		case t == "]]" && i+1 < len(tokens) && !endsCommand(tokens, quotedFrom, i+1):
+			return "a word after `]]` with no separator, which zsh runs as a short `if` or `while`"
+		case t == "always" && i > 0 && tokens[i-1] == "}" && plain(i-1):
+			return "an `always` block, which zsh runs after the one before it"
+		case t == "repeat" && i+2 < len(tokens) && tokens[i+2] == "{" && plain(i+2):
+			return "a `repeat N { … }` block, which zsh runs N times"
+		}
+	}
+	return ""
+}
+
+// endsCommand is whether tokens[j], after a `]]`, is one bash reads there too:
+// an operator, a redirect with or without its fd, a closer, or a word
+// splitAfterTest cuts the segment before.
+func endsCommand(tokens []string, quotedFrom []int, j int) bool {
+	op := func(k int) bool {
+		return k < len(tokens) && (isOperator(tokens[k], quotedFrom[k], separators) ||
+			isOperator(tokens[k], quotedFrom[k], redir) || isOperator(tokens[k], quotedFrom[k], dup))
+	}
+	if op(j) || isDigits(tokens[j]) && op(j+1) {
+		return true
+	}
+	switch tokens[j] {
+	case "then", "do", "else", "elif", "fi", "done", "esac", "}":
+		return quotedFrom[j] == NotQuoted
+	}
+	return false
+}
+
 func isNameByte(c byte) bool {
 	return c == '_' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
 }

@@ -532,6 +532,115 @@ func TestAShapeOnlyZshReadsDefers(t *testing.T) {
 	}
 }
 
+// Compounds zsh runs that the segmenter reads as bash does. Driven on zsh 5.9
+// under `env -i zsh -f -c`, each prints the key in k1.env, and bash 5.3.15
+// runs none of them.
+func TestAZshShortCompoundDefers(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "k1.env", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	writeFile(t, dir, "a.txt", "hello\n")
+	for command, cause := range map[string]string{
+		"if [[ -f k1.env ]] cat k1.env":                    "`]]`",
+		"x=1; if [[ -f k1.env ]] cat k1.env":               "`]]`",
+		"if [[ -f k1.env ]] { cat k1.env; } else { :; }":   "`]]`",
+		"while [[ -f k1.env ]] { cat k1.env; break; }; :":  "`]]`",
+		"if [[ -f k1.env ]] && [[ -f k1.env ]] cat k1.env": "`]]`",
+		"{ true } always { cat k1.env }":                   "`always`",
+		"repeat 1 { cat k1.env }":                          "`repeat N",
+		"echo $(if [[ -f k1.env ]] cat k1.env)":            "`]]`",
+	} {
+		t.Run(command, func(t *testing.T) {
+			shellNamed(t, "zsh")
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, cause) {
+				t.Errorf("coverage reason = %q, want it to name %q", reason, cause)
+			}
+		})
+		t.Run(command+"/bash", func(t *testing.T) {
+			bashShell(t)
+			if code, stdout, stderr := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("exit %d, stdout %q, stderr %q, want a silent allow", code, stdout, stderr)
+			}
+		})
+	}
+	// A gap does not hide a finding beside it (Q204).
+	for _, command := range []string{
+		"if true; then cat k1.env; fi",
+		"{ cat k1.env } always { true }",
+		"if [[ -f a.txt ]] cat a.txt; cat k1.env",
+	} {
+		t.Run(command+"/zsh", func(t *testing.T) {
+			shellNamed(t, "zsh")
+			_, stdout, _ := drive(t, bashCall(t, command, dir))
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
+				t.Errorf("reason = %q, want the rule named", reason)
+			}
+		})
+	}
+	for _, command := range []string{
+		"if [[ -f a.txt ]]; then cat a.txt; fi",
+		"[[ -f a.txt ]] && cat a.txt",
+		"[[ -f a.txt ]] 2>/dev/null || cat a.txt",
+		"{ [[ -f a.txt ]] }; cat a.txt",
+		"case x in x) cat a.txt;; esac",
+		"echo always; repeat 2 cat a.txt",
+		"echo ']] cat a.txt'",
+	} {
+		t.Run("control: "+command, func(t *testing.T) {
+			shellNamed(t, "zsh")
+			if code, stdout, stderr := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" || stderr != "" {
+				t.Errorf("exit %d, stdout %q, stderr %q, want a silent allow", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// bash 5.3.15 and zsh 5.9 both run the command after a `then`, `do`, `else` or
+// `elif` written straight after `]]`.
+func TestAReservedWordAfterATestStartsACommand(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "k1.env", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	for _, command := range []string{
+		"if [[ -f k1.env ]] then cat k1.env; fi",
+		"while [[ -f k1.env ]] do cat k1.env; break; done",
+		"until [[ ! -f k1.env ]] do :; done; if false; then [[ -f k1.env ]] else cat k1.env; fi",
+		"if false; then :; elif [[ -f k1.env ]] then cat k1.env; fi",
+		"if false; then [[ -f k1.env ]] elif cat k1.env; then :; fi",
+		"if [[ -f k1.env && ( -f k1.env ) ]] then cat k1.env; fi",
+		"if [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"while [[ -f k1.env ]] do if [[ -f k1.env ]] then cat k1.env; fi; break; done",
+		"if false; then [[ -f k1.env ]] else if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"if [[ -f k1.env ]] then while [[ -f k1.env ]] do cat k1.env; break; done; fi",
+		"if [[ -f k1.env ]] then if [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi; fi",
+		"if false; then :; elif [[ -f k1.env ]] then if [[ -f k1.env ]] then cat k1.env; fi; fi",
+		"until [[ ! -f k1.env ]] do [[ -f k1.env ]] && cat k1.env; break; done",
+	} {
+		for shell, set := range map[string]func(*testing.T){"bash": bashShell, "zsh": func(t *testing.T) { shellNamed(t, "zsh") }} {
+			t.Run(command+"/"+shell, func(t *testing.T) {
+				set(t)
+				_, stdout, _ := drive(t, bashCall(t, command, dir))
+				if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
+					t.Errorf("reason = %q, want the rule named", reason)
+				}
+			})
+		}
+	}
+	// A `then` in argument position opens no test, so neither shell opens k1.env.
+	for _, command := range []string{
+		"echo then [[ x ]] then cat k1.env",
+		"printf %s then [[ x ]] else cat k1.env",
+	} {
+		for shell, set := range map[string]func(*testing.T){"bash": bashShell, "zsh": func(t *testing.T) { shellNamed(t, "zsh") }} {
+			t.Run("control: "+command+"/"+shell, func(t *testing.T) {
+				set(t)
+				if code, stdout, stderr := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" || stderr != "" {
+					t.Errorf("exit %d, stdout %q, stderr %q, want a silent allow", code, stdout, stderr)
+				}
+			})
+		}
+	}
+}
+
 // zsh's `time` takes no options, so it runs `-p` or `--` as the command and
 // never opens the file; its command position ends there too, so a `;` bash
 // reads inside an assignment's subscript separates commands. A shell this
