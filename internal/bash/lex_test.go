@@ -294,6 +294,7 @@ func TestShKeywordPeelTakesACoprocOnlyAheadOfACompound(t *testing.T) {
 	for in, want := range map[string]int{
 		"coproc { cd w":      2,
 		"coproc N { cd w":    3,
+		`coproc "N" { cd w`:  3,
 		"coproc time if x":   3,
 		"coproc case x in y": 2,
 		"coproc cd w":        0,

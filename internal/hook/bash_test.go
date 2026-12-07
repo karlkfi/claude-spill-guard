@@ -1495,6 +1495,7 @@ func TestACompoundInAPipelineOrAFunctionBodyKeepsItsMove(t *testing.T) {
 		{"coproc { cd w; cat x; }; wait; cat x", "x"},
 		{"coproc { cd w; cat x; }; wait; cat x", "w/x"},
 		{"coproc N { :; cd w; }; wait; cat x", "x"},
+		{`coproc "N" { :; cd w; }; wait; cat x`, "x"},
 		{"coproc time if true; then cd w; fi; wait; cat x", "x"},
 		{"coproc time cd w; wait; cat x", "x"},
 		// Unpiped, a compound is the current shell, and its move stands.
@@ -2144,6 +2145,11 @@ func TestACaseArmDoesNotSettleWhatComesAfterIt(t *testing.T) {
 		{"a case after time coproc", "time coproc case x in y) SP=" + dir + ";; esac; cat $SP/" + name},
 		{"a case after a coproc name", "coproc N case x in y) SP=" + dir + ";; esac; wait; cat $SP/" + name},
 		{"a group after coproc", "coproc { :; SP=" + dir + "; }; wait; cat $SP/" + name},
+		{"a group after a quoted coproc name", `coproc "N" { :; SP=` + dir + "; }; wait; cat $SP/" + name},
+		{"a group after a single-quoted name", "coproc 'N' { :; SP=" + dir + "; }; wait; cat $SP/" + name},
+		{"a group after an escaped name", `coproc \N { :; SP=` + dir + "; }; wait; cat $SP/" + name},
+		{"a group after a name with empty quotes", `coproc N"" { :; SP=` + dir + "; }; wait; cat $SP/" + name},
+		{"a case after a quoted coproc name", `coproc "N" case x in y) SP=` + dir + ";; esac; wait; cat $SP/" + name},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, t.TempDir()))

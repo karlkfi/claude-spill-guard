@@ -765,8 +765,9 @@ func segments(cmd string, stripHeredocs bool) ([]Segment, error) {
 			}
 			fn = ""
 			compoundPos = leadingWords[t]
-		} else if compoundPos && quotedFrom[i] == NotQuoted && !inPattern(clauses) &&
-			(t == "coproc" && !coproc || coproc && coprocName(cur, curQF, tokens, quotedFrom, i)) {
+		} else if compoundPos && !inPattern(clauses) &&
+			(t == "coproc" && quotedFrom[i] == NotQuoted && !coproc ||
+				coproc && coprocName(cur, curQF, tokens, quotedFrom, i)) {
 			// bash and zsh run what follows `coproc` in a subshell, and bash
 			// takes a NAME ahead of a compound; command position holds across
 			// both. Upstream's compound tracker has neither, where its
@@ -857,7 +858,8 @@ func continuesTime(cur []string, curQF []int, word string, wordQF int) bool {
 }
 
 // coprocName is whether tokens[i] is the NAME bash reads between a `coproc`
-// ending cur and the compound command after it: `coproc NAME { … }`.
+// ending cur and the compound command after it: `coproc NAME { … }`. A quoted
+// NAME is one too: bash 5.3.15 takes `coproc "N" {`, `'N'`, `\N` and `N""`.
 func coprocName(cur []string, curQF []int, tokens []string, quotedFrom []int, i int) bool {
 	n := len(cur)
 	if n == 0 || cur[n-1] != "coproc" || curQF[n-1] != NotQuoted ||
