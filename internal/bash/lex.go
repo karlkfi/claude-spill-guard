@@ -383,7 +383,7 @@ func isOperator(tok string, quotedFrom int, vocab map[string]bool) bool {
 // other word ends command position: in `echo case`, `case` is a plain operand.
 var cmdPosKeywords = map[string]bool{
 	"if": true, "then": true, "elif": true, "else": true,
-	"while": true, "until": true, "do": true, "time": true,
+	"while": true, "until": true, "do": true, "time": true, "coproc": true,
 }
 
 // Closers, after which bash still reads a reserved word: `fi then case ...`.
@@ -1189,13 +1189,47 @@ func StripShKeywords(tokens []string, quotedFrom []int) []string {
 // which is the fail-closed direction -- the hook exits non-zero and blocks.
 func ShKeywordPeel(tokens []string, quotedFrom []int) int {
 	i := 0
-	for i < len(tokens) && isReservedWord(tokens[i], quotedFrom[i]) {
+	for i < len(tokens) {
+		if n := coprocPeel(tokens[i:], quotedFrom[i:]); n > 0 {
+			i += n
+			continue
+		}
+		if !isReservedWord(tokens[i], quotedFrom[i]) {
+			break
+		}
 		i++
 		if tokens[i-1] == "time" {
 			i += timeOptionPeel(tokens[i:], quotedFrom[i:])
 		}
 	}
 	return i
+}
+
+// coprocPeel reports how many leading tokens are a `coproc`, and bash's NAME
+// after it, ahead of a compound command or a bare `time` and one (bash 5.3.15
+// refuses `coproc time -p {`). Segments scopes that compound as the
+// coprocess's subshell, so the word is a keyword like `{`. Ahead of a simple
+// command it is left for internal/readers, which runs the command as a
+// subshell. Upstream peels no `coproc` (Q260).
+func coprocPeel(tokens []string, quotedFrom []int) int {
+	if len(tokens) < 2 || tokens[0] != "coproc" || quotedFrom[0] != NotQuoted {
+		return 0
+	}
+	opens := func(k int) bool {
+		_, ok := compoundClosers[tokens[k]]
+		return ok && quotedFrom[k] == NotQuoted
+	}
+	k := 1
+	if tokens[k] == "time" && quotedFrom[k] == NotQuoted {
+		k++
+	}
+	switch {
+	case k < len(tokens) && opens(k):
+		return 1
+	case len(tokens) > 2 && !isReservedWord(tokens[1], quotedFrom[1]) && opens(2):
+		return 2
+	}
+	return 0
 }
 
 // timeOptionPeel reports how many of tokens are options of the `time` before

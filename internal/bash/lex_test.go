@@ -288,6 +288,31 @@ func TestStripShKeywords(t *testing.T) {
 	}
 }
 
+// A `coproc` is peeled as a keyword only ahead of the compound Segments scopes
+// as its subshell; ahead of a simple command internal/readers takes it (Q260).
+func TestShKeywordPeelTakesACoprocOnlyAheadOfACompound(t *testing.T) {
+	for in, want := range map[string]int{
+		"coproc { cd w":      2,
+		"coproc N { cd w":    3,
+		`coproc "N" { cd w`:  3,
+		"coproc time if x":   3,
+		"coproc case x in y": 2,
+		"coproc cd w":        0,
+		"coproc time cd w":   0,
+		"coproc N cd w":      0,
+		"coproc time -p { x": 0,
+		"'coproc' { cd w":    0,
+	} {
+		tokens, quotedFrom, err := lex(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ShKeywordPeel(tokens, quotedFrom); got != want {
+			t.Errorf("ShKeywordPeel(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
 // zsh's `time` takes no options: `-p` is the command it runs, and the word
 // after it is an argument, where a `;` ends the command (Q223).
 func TestTimeTakesOptionsOnlyOutsideZsh(t *testing.T) {
