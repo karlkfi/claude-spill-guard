@@ -3545,7 +3545,11 @@ jobs:
           fi
 
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -3556,7 +3560,25 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: gofmt, go vet, go test
+        if: runner.os != 'Windows'
         run: make test
+
+      # Only the tests that compile on Windows alone, which no other leg can
+      # run. `go test -run` exits 0 when it matches nothing, so the PASS line
+      # is what says one ran.
+      - name: The tests only Windows can run
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > windows.log 2>&1 && rc=0 || rc=$?
+          cat windows.log
+          if [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+          if ! grep -q '^--- PASS: TestOnWindowsAnExistingBashIsTheToolShell ' windows.log; then
+            echo "::error::go test passed without running the Windows shell test" >&2
+            exit 1
+          fi
 
   # Two measured fail-opens, one job. `gofmt -l` lists every unformatted file
   # and exits 0. `go test ./...` exits 0 for a package with no test files, so

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -160,13 +161,13 @@ func TestAPathTheHarnessTakesIsNotOvertakenByTheLoginShell(t *testing.T) {
 	}
 }
 
-// executableBy is split by platform -- access(2) on unix, the mode bits
-// elsewhere -- and the two agree on every case reachable without an ACL, so
-// this pins the contract rather than the difference. The difference is not
-// testable here: making them disagree needs an ACL that says one thing and
-// mode bits another, which no portable fixture can build, and the reason for
-// preferring access(2) is in shell_unix.go.
+// access(2) agrees with the mode bits on every case reachable without an ACL,
+// so this pins the contract rather than why access(2) is preferred, which is
+// in shell_unix.go. shell_windows_test.go has the Windows contract.
 func TestAFileIsExecutableOrTheShellCannotBeSpawned(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no execute bit to refuse a shell by")
+	}
 	dir := t.TempDir()
 	for _, tc := range []struct {
 		mode fs.FileMode
@@ -196,8 +197,11 @@ func TestAFileIsExecutableOrTheShellCannotBeSpawned(t *testing.T) {
 
 // A variable naming a file the harness could not spawn is not the shell, and
 // the ladder moves on to the next one. The executable test is the harness's
-// own, reproduced with the mode bits.
+// own, reproduced with access(2).
 func TestAShellTheHarnessCouldNotSpawnIsNotTheShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no execute bit to refuse a shell by")
+	}
 	dir := t.TempDir()
 	unreadable := filepath.Join(dir, "bash")
 	if err := os.WriteFile(unreadable, nil, 0o644); err != nil {
