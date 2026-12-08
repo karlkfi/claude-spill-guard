@@ -2106,6 +2106,12 @@ It is kept where the shape says nothing moves: an `eval` whose words past a lead
 Upstream does none of this.
 Workspace-guard at `c1e1f81` lists `eval`, `source` and `.` as poisoning the variable map and keeps the directory, and it has no reading of a funsub.
 
+**An `eval`'s words are also read as the command they run** (Q262).
+The shell joins them with spaces and parses the result, so `eval cat key.txt`, `eval 'cd w && cat x'` and `F=key.txt; eval 'cat $F'` each print the file on bash 5.3.15, and each crossed with no verdict and no record before.
+The joined words are queued as a body, as a substitution's are, starting from the directory and the variables in force where the `eval` ran rather than the ones it leaves behind: the variable map and the CDPATH reading both give up at an `eval`, since it may assign anything.
+The segments after it still lose the directory where its words move it.
+Over 306,345 `Bash` calls in this machine's transcripts on 2026-12-08, a regex over the command text found 4 that ran a literal `eval` whose first word is a reader, and reading them, all 4 were probe or test code.
+
 A funsub is a coverage failure in its own right, because `internal/bash` does not lex one.
 It splits `${ cd w; }` at the inner `;` and reads `${|` as a pipe, so the body's words join the command around it and no reader there is judged: on `main`, `echo ${ cat key.txt; }` exited 0 with no record while bash printed the key. It is recorded now, and reading the body is Q261. The opener is matched on a token, and a token arrives with its quoting removed, so a single-quoted `'${ x; }'`, an escaped `\${ x; }` and a zsh `${(…)}`, which the lexer splits at its `(`, are recorded too.
 The same removal is why no backslash before the `$` is read as an escape: `\\${ cd w; }` reaches the match as `\${`, and bash runs that body.

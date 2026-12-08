@@ -237,6 +237,13 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			head += bash.EnvPrefixPeel(segment.Tokens[head:], segment.QuotedFrom[head:])
 			argv := v.splitWords(segment.Tokens[head:], segment.QuotedFrom[head:], sub[head:])
 			inputs := v.expand(segment.Inputs)
+			// An eval may assign anything, CDPATH included, so noteCDPATH and
+			// observe both give it up as unknown; the body it runs starts from
+			// the map as it stood before it.
+			var beforeEval *vars
+			if slices.Contains(argv, "eval") {
+				beforeEval = v.clone()
+			}
 			v.noteCDPATH(segment.Tokens, sub, segment.QuotedFrom)
 			// The head is decided on the segment's own tokens and applied to
 			// the substituted copy by index. expand rebuilds token for token,
@@ -299,6 +306,18 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 				dirUnknown = dirUnknown || prefixed
 				list.moved(segment, dirUnknown)
 				continue
+			}
+			// eval joins its words with spaces and runs them as a command
+			// string, so they are a body like a substitution's, in the state
+			// in force here (Q262). Queued ahead of the move below, which is
+			// what a `cd` among them does to the segments after this one.
+			if len(wrap.Argv) > 0 && wrap.Argv[0] == "eval" && !wrap.External && beforeEval != nil {
+				words := wrap.Argv[1:]
+				if len(words) > 0 && words[0] == "--" {
+					words = words[1:]
+				}
+				queue = append(queue, job{strings.Join(words, " "), cur.depth + 1,
+					substState{dir, dirUnknown, beforeEval, globsAltered, funcs, maps.Clone(reached), body}})
 			}
 			if !segment.Forked && (callsCdFunction(wrap, funcs) || runsInShell(wrap, funcs)) {
 				moved, dirUnknown = true, true
