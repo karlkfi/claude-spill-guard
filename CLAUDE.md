@@ -145,6 +145,7 @@ An operand that resolves to something other than a regular file is a coverage fa
 A device is refused with it rather than skipped, because the class is not safe — `/dev/zero` returns bytes for as long as anything reads them — and because the traffic it costs was measured at 12 of 129,000 `Bash` calls.
 The reading is `os.Stat`, which follows a symlink the way the tools do; `os.Lstat` cannot tell a link to a fifo from a link to a file.
 A command with no row contributes no operands, which is the design's stated limitation rather than a gap.
+A command the walk cannot name is not that: a `$` left in the basename of the command word, as in `$C f` or `command $V f`, defers with a record, while `$H/bin/cat f` keeps `cat`'s row (Q225).
 A wrapper that runs the next word -- `command`, `exec`, `nice`, `nohup`, `env`, `sudo`, `timeout`, `xargs` and eleven more -- is not such a command: it is peeled by upstream's grammar and the reader behind it is looked up (Q196).
 `xargs`, and a wrapper whose own options cannot be read, make the reader's operands unknowable, which is a coverage failure; `builtin` runs no reader at all, which is why `builtin cat f` stays silent.
 

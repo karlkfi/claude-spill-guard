@@ -952,7 +952,14 @@ Those denies were accidents, but not always empty ones: `diff <(fold f)` read `f
 
 These denies moved in the rows driven by hand, and the list is not exhaustive.
 `env $(x) cat f` and `nice $(x)/cat f` now write a record: the first may be a `-C`, and the second is a word the wrapper cannot read.
-`$((5)) cat f`, `echo $(date) cat f`, `echo <(date) cat f` and `echo $(date) env` no longer deny, and bash opens no `f` and dumps nothing in any of them. `$X $(a) cat f` no longer denies either and writes no record, though bash prints `f`: it is Q225's class, as `$X cat f` is silent on `main`.
+`$((5)) cat f`, `echo $(date) cat f`, `echo <(date) cat f` and `echo $(date) env` no longer deny, and bash opens no `f` and dumps nothing in any of them. `$X $(a) cat f` no longer denies either, though bash prints `f`; it is the class the next paragraph records.
+
+**A variable standing where the command name does is a gap, not a command with no row** (Q225).
+`C=$(command -v cat); $C f`, `"$@" f`, `${V:-cat} f`, `V=(); $V cat f`, `command $V f` and `$X $(a) cat f` all print `f` under bash 5.3.15, and the walk cannot say what runs in any of them, so the call defers with a coverage record where it used to cross with none.
+The no-row limitation covers a command the hook can name, such as `python3`, and applying it here reported a clean result for a call nothing read.
+The test is a `$` in the basename of the command word left after the wrappers, because that basename is what `internal/readers` looks up: `$H/bin/cat f` reaches `cat`'s row and keeps its verdict.
+A `case` subject and a `[[ … ]]` operand reach the walk in command position once the reserved word is peeled, run nothing, and are left out.
+The row's count, taken 2026-12-06 through a probe in the walk over this machine's transcripts for the 30 days to 2026-12-05, puts it at 62 of 56,465 `Bash` calls after those two exclusions, and a deferral prompts nobody.
 
 **A payload that does not decode still blocks on exit 2.** Not JSON, no event, an event this binary cannot withhold at.
 That is the hook being invoked wrongly rather than a scanner failing to read something, and it is the signal that says a broken install is broken.
