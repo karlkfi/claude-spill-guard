@@ -1985,7 +1985,7 @@ The harness's substring decides whether it *accepts* a path; what the file **is*
 The executable test asks `access(2)` rather than reading `os.Stat`'s mode bits, because the two disagree on ownership, on an ACL and on a `noexec` mount, and one direction of that is an under-scan: where the bits say executable and `access` would refuse, the harness throws, falls through to detection and may spawn zsh, while a reading off the bits answers *bash* and expands under bash's rules.
 The other direction costs a record.
 `syscall.Access` is stdlib and is not portable -- it does not exist on Windows, which `cross-compile` gates -- so the split is by build tag rather than by choice.
-Windows has no execute bit and reads the bits instead, which is `Q192`'s platform anyway.
+Windows has no execute bit, so there the test is the harness's own: the file exists and is a regular one.
 
 And the third step is not reproduced.
 It is settled -- the expression is name-major, zsh at all four directories before bash at any of them, the two swapped when `SHELL` holds `bash`, so no arrangement of the directories changes the answer -- and reproducing it could only turn a deferral into an expansion.
