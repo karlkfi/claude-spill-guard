@@ -289,6 +289,9 @@ The precision cost Q131 weighed is the operand path's and not a new one.
 **Known readers only**: `python3 - < script.py` is the limitation the operand path already states, that what a command does with its stdin is not something the tokens say, and 77 of the 141 are that shape.
 **A `<(…)` is not an input**: the lexer leaves it as `<` and `(`, upstream records the paren as a target and this port records it as `<(` (Q264), 49 of the 219 were that shape, and a `(` handed to the resolver is a relative path that defers whenever the payload has no `cwd`.
 
+**A bare `exec` is read as `cat` over its inputs** (Q230).
+`exec 3<f; cat <&3` and `exec <f; cat` print `f` under bash 5.3.15 and zsh 5.9, and no segment hands `f` to a reader: the `exec` has no command word, and `<&3` names a descriptor. So an `exec` with no command word reads its `<` targets where it stands, as `$(< f)` is read as `$(cat f)`. That over-reads an `exec 3<f` nothing reads afterwards, and `exec 3<f; echo $(<&3)` is one under bash, which prints nothing there where zsh prints `f`. A regex over the 306,266 `Bash` calls in this machine's transcripts on 2026-12-08 found 3 bare `exec`s opening an input, each inside a string of test shapes, so the over-read cost no real call.
+
 Driven on binaries built from `main` and from this change, over every one of the 1,431 calls in that week whose command carries a bare `<`, each with its own `cwd`:
 
 | `main` | this change | calls |

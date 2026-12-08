@@ -285,6 +285,11 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 				// read as that, inputs and all.
 				tokens = []string{"cat"}
 			}
+			// A bare exec leaves its `<` targets open on the shell, for whatever
+			// reads stdin or the descriptor after it.
+			if len(tokens) == 1 && tokens[0] == "exec" {
+				tokens = []string{"cat"}
+			}
 			// The command a wrapper runs is judged rather than the wrapper:
 			// `command cat f`, `nice cat f` and `sudo cat f` each print f, and
 			// read by the wrapper's name they had no row and crossed unread

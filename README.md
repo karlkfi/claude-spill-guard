@@ -130,7 +130,9 @@ These go straight through, each driven through the binary unless it says otherwi
 
 - **An interpreter.** `python3 -c 'print(open(".env").read())'` and the `node` equivalent pass, because the hook knows which argument of `cat` is a file and has no way to know what a script opens.
 - **A shell shape the parser does not follow, or a command with no reader row.** Over a file holding a key, `dd if=key.txt` and `cp key.txt /dev/stdout` pass because neither is a known reader.
-  `exec 3<key.txt; cat <&3` ([Q230](docs/queue/Q230.md)) and `while read l; do echo $l; done < key.txt` ([Q229](docs/queue/Q229.md)) pass because the file arrives through a redirect the hook does not trace. Bash prints the key in all four, and the hook leaves no verdict and no record. These are examples and not the whole class.
+  `while read l; do echo $l; done < key.txt` ([Q229](docs/queue/Q229.md)) passes because the file arrives through a redirect the hook does not trace.
+  Bash prints the key in all three, and the hook leaves no verdict and no record.
+  These are examples and not the whole class.
 - **What a command prints.** `gh auth token`, `kubectl get secret db -o yaml` and `aws configure get aws_secret_access_key` all pass.
   The hook decides before the call runs, so it never sees the output.
 - **An MCP file reader.** By the manifest rather than a drive: `hooks/hooks.json` matches `Read`, `Bash`, `Grep` and `PowerShell`, so an `mcp__…` tool never reaches the hook.
