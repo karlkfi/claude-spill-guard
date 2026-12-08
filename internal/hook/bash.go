@@ -233,8 +233,8 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			sub := v.expand(segment.Tokens)
 			// Split before observe folds this segment in, as bash expands
 			// before a prefix assignment applies: `V=y $V` reads the old V.
-			head := bash.ShKeywordPeel(segment.Tokens, segment.QuotedFrom)
-			head += bash.EnvPrefixPeel(segment.Tokens[head:], segment.QuotedFrom[head:])
+			keywords := bash.ShKeywordPeel(segment.Tokens, segment.QuotedFrom)
+			head := keywords + bash.EnvPrefixPeel(segment.Tokens[keywords:], segment.QuotedFrom[keywords:])
 			argv := v.splitWords(segment.Tokens[head:], segment.QuotedFrom[head:], sub[head:])
 			inputs := v.expand(segment.Inputs)
 			// An eval may assign anything, CDPATH included, so noteCDPATH and
@@ -299,6 +299,10 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 				unnamed = errors.New("a command substitution stands where the command name " +
 					"does, so which program runs and which files it would read is not " +
 					"settled here")
+			} else if unresolvedHead(wrap, argv) &&
+				!slices.ContainsFunc(segment.Tokens[:keywords], subjectKeyword) {
+				unnamed = errors.New("a variable stands where the command name does, so " +
+					"which program runs and which files it would read is not settled here")
 			}
 			if kind, arg := classifyCd(wrap.Argv); kind != "" && !wrap.External {
 				moved = true
@@ -674,6 +678,22 @@ func substitutionHeads(tokens []string, quotedFrom []int) int {
 		n++
 	}
 	return n
+}
+
+// unresolvedHead reports whether a variable stands where the command name does:
+// in the basename, which is what readers.Files looks up, so `$H/bin/cat f` keeps
+// cat's row, or as the word a wrapper could not peel to, as in `command $V f`.
+func unresolvedHead(wrap readers.Peel, argv []string) bool {
+	if len(wrap.Argv) > 0 {
+		return strings.Contains(filepath.Base(wrap.Argv[0]), "$")
+	}
+	return wrap.Opaque && slices.ContainsFunc(argv, func(w string) bool { return strings.Contains(w, "$") })
+}
+
+// subjectKeyword reports whether a peeled reserved word leaves a word in command
+// position that runs nothing: a `case` subject or a `[[ … ]]` operand.
+func subjectKeyword(word string) bool {
+	return word == "case" || word == "[["
 }
 
 // commandBehind peels wrappers and the substitutions after them, as `timeout 5
