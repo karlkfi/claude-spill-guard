@@ -807,10 +807,24 @@ func filteredRewrite(command string, segments []bash.Segment, i int, dir string,
 		return ""
 	}
 	rewrite := "set -o pipefail; " + trimmed + " | " + filterCommand()
-	if !allFiltered(rewrite, dir, dirUnknown) {
+	if !allFiltered(rewrite, dir, dirUnknown) || !filteredAt(rewrite, segments, i, dir, dirUnknown) {
 		return ""
 	}
 	return rewrite
+}
+
+// filteredAt reports whether the reader at segments[i] has the filter after it
+// in rewrite, which is segments with one `set` ahead and the filter behind.
+// allFiltered asks that of every recursive grep, and this asks it of the
+// reader refused, whatever it is (Q205): `cat "$F" >&2` gains a filter stage
+// and sends the file to stderr past it.
+func filteredAt(rewrite string, segments []bash.Segment, i int, dir string, dirUnknown bool) bool {
+	got, err := bash.Segments(rewrite)
+	if err != nil || len(got) != len(segments)+2 ||
+		!slices.Equal(got[i+1].Tokens, segments[i].Tokens) {
+		return false
+	}
+	return filteredLater(got, i+1, dir, dirUnknown)
 }
 
 // allFiltered reports whether every recursive grep the string runs has a filter

@@ -209,6 +209,9 @@ func runPaced(ctx context.Context, pace func(label string), start time.Time, bud
 			}
 			return decide(stdout, stderr, call, event, overridden, found(findings), notice)
 		}
+		if r := unfiltered(gap); r != nil {
+			return decide(stdout, stderr, call, event, overridden, r.reason(), restUnread)
+		}
 		// Nothing matched in what the scan reached. The skips it passed get no
 		// notice, because a list of them would read as the whole of what went
 		// unread and the buffers it never reached are not on it. A coverage
@@ -238,6 +241,16 @@ func runPaced(ctx context.Context, pace func(label string), start time.Time, bud
 				notice += " " + alsoUnread(skips)
 			}
 			return decide(stdout, stderr, call, event, overridden, found(findings), notice)
+		}
+		// A reader refused toward the filter, with nothing found beside it.
+		// The notice is unconditional, because the file its operand names
+		// is a buffer nothing here read.
+		if r := unfiltered(err); r != nil {
+			notice := restUnread
+			if len(skips) > 0 {
+				notice += " " + alsoUnread(skips)
+			}
+			return decide(stdout, stderr, call, event, overridden, r.reason(), notice)
 		}
 		// Nothing matched in what could be read, so nothing here is a reason
 		// to stop the call, and failed() says what was read and that the scan

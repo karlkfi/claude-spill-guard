@@ -242,7 +242,7 @@ func TestAnOperandThatCannotBeResolvedDefers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))
-			reason := deferred(t, code, stdout, stderr)
+			reason := refusedUnsettled(t, code, stdout, stderr)
 			if !strings.Contains(reason, tc.says) {
 				t.Errorf("coverage reason = %q, want it to say %q", reason, tc.says)
 			}
@@ -409,7 +409,7 @@ func TestACdBehindASubstitutionLosesTheDirectory(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 				t.Errorf("coverage reason = %q, want the move it cannot follow", reason)
 			}
 		})
@@ -420,7 +420,7 @@ func TestTheWordGluedToASubstitutionIsNotOpened(t *testing.T) {
 	bashShell(t)
 	dir, name := planted(t)
 	code, stdout, stderr := drive(t, bashCall(t, "cat $(echo a)"+name, dir))
-	if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+	if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 		t.Errorf("coverage reason = %q, want the word to be the unresolved operand", reason)
 	}
 }
@@ -443,9 +443,11 @@ func TestAGuardedPathAfterASubstitutionIsRefused(t *testing.T) {
 		})
 	}
 	// Still the careful form: a stage after it is what the refusal turns on.
-	code, stdout, _ := drive(t, bashCall(t, "cat $(echo a) .env | cut -d= -f1", dir))
-	if code != 0 || stdout != "" {
-		t.Errorf("exit %d, stdout %q, want no refusal of the piped form", code, stdout)
+	// The `$(echo a)` it carries is an operand nothing settles, so it is
+	// refused toward the filter, and never for the path (Q205).
+	code, stdout, stderr := drive(t, bashCall(t, "cat $(echo a) .env | cut -d= -f1", dir))
+	if reason := refusedUnsettled(t, code, stdout, stderr); strings.Contains(reason, "dotenv") {
+		t.Errorf("reason = %q, want no refusal of the piped form for its path", reason)
 	}
 }
 
@@ -485,7 +487,7 @@ func TestASubstitutionKeepsItsCoverageRecord(t *testing.T) {
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, tc.says) {
+			if reason := gapReason(t, code, stdout, stderr); !strings.Contains(reason, tc.says) {
 				t.Errorf("coverage reason = %q, want it to say %q", reason, tc.says)
 			}
 		})
@@ -539,7 +541,7 @@ func TestAnUnsettledOperandListStillReadsALiteral(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if reason := deferred(t, code, stdout, stderr); strings.Contains(reason, unsettledItem) {
+			if reason := gapReason(t, code, stdout, stderr); strings.Contains(reason, unsettledItem) {
 				t.Errorf("coverage reason = %q, want it to name the operand", reason)
 			}
 		})
@@ -582,7 +584,7 @@ func TestAnUnsettledOperandListLeavesTheseUnread(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			deferred(t, code, stdout, stderr)
+			gapReason(t, code, stdout, stderr)
 		})
 	}
 }
@@ -637,7 +639,7 @@ func TestARelativeOperandWithNoCwdDefers(t *testing.T) {
 	code, stdout, stderr := drive(t,
 		`{"hook_event_name":"PreToolUse","tool_name":"Bash",`+
 			`"tool_input":{"command":"cat deploy.env"}}`)
-	if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "no working directory") {
+	if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "no working directory") {
 		t.Errorf("coverage reason = %q, want it to name the missing cwd", reason)
 	}
 }
@@ -1038,7 +1040,7 @@ func TestADrivenRefusalDoesNotNameTheOverride(t *testing.T) {
 	for name, payload := range payloads {
 		t.Run(name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, payload)
-			if reason := deferred(t, code, stdout, stderr); strings.Contains(reason, overrideVar) {
+			if reason := gapReason(t, code, stdout, stderr); strings.Contains(reason, overrideVar) {
 				t.Errorf("the coverage reason names the hatch: %q", reason)
 			}
 		})
@@ -1274,7 +1276,7 @@ func TestASubstitutionBodyResolvesWhereItWasWritten(t *testing.T) {
 		// pass as well and that pass records the operand on its own.
 		code, stdout, stderr := drive(t, bashCall(t,
 			"cd a; SP=$(pwd); cd ../b; cd $SP; echo `cat deploy.env`", root))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 	})
@@ -1286,7 +1288,7 @@ func TestASubstitutionBodyResolvesWhereItWasWritten(t *testing.T) {
 	t.Run("a body inside a heredoc body keeps the inheritance", func(t *testing.T) {
 		code, stdout, stderr := drive(t, bashCall(t,
 			"cd "+base+" && cat <<EOF\n$(cat "+name+")\nEOF\n", parent))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 	})
@@ -1302,7 +1304,7 @@ func TestASubstitutionBodyResolvesWhereItWasWritten(t *testing.T) {
 	t.Run("a string carrying the sentinel is left unmarked", func(t *testing.T) {
 		code, stdout, stderr := drive(t, bashCall(t,
 			"cd "+base+" && echo \x1e && echo `cat "+name+"`", parent))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 	})
@@ -1404,7 +1406,7 @@ func TestAWhitelistedSubstitutionCdIsFollowed(t *testing.T) {
 		}
 		code, stdout, stderr := drive(t, bashCall(t,
 			`cd "$(git rev-parse --show-toplevel)" && cat deploy.env`, sub))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 	})
@@ -1415,7 +1417,7 @@ func TestAWhitelistedSubstitutionCdIsFollowed(t *testing.T) {
 		t.Setenv("GIT_DIR", filepath.Join(root, "elsewhere.git"))
 		code, stdout, stderr := drive(t, bashCall(t,
 			`cd "$(git rev-parse --show-toplevel)" && cat deploy.env`, sub))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 	})
@@ -1574,7 +1576,7 @@ func TestACompoundInAPipelineOrAFunctionBodyKeepsItsMove(t *testing.T) {
 		t.Run(command+" defers", func(t *testing.T) {
 			root := tree(t, "w/x")
 			code, stdout, stderr := drive(t, bashCall(t, command, root))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 				t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 			}
 		})
@@ -1681,7 +1683,7 @@ func TestAMoveThroughAWordTheHookCannotNameIsNotFollowed(t *testing.T) {
 			root := tree(t, tc.key)
 			command := strings.ReplaceAll(tc.command, "ROOT", root)
 			code, stdout, stderr := drive(t, bashCall(t, command, root))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 				t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 			}
 		})
@@ -1759,7 +1761,14 @@ func TestAMoveThroughAWordTheHookCannotNameIsNotFollowed(t *testing.T) {
 		t.Run(tc.command+" defers", func(t *testing.T) {
 			root := tree(t, "w/x")
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, root))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, tc.says) {
+			reason := gapReason(t, code, stdout, stderr)
+			// A refusal names the reader's operand rather than the first gap
+			// beside it, which says the move went unfollowed as surely.
+			if strings.Contains(reason, unsettledMark) {
+				if !strings.Contains(reason, "cannot follow") && !strings.Contains(reason, "expands at run time") {
+					t.Errorf("reason = %q, want the operand unsettled", reason)
+				}
+			} else if !strings.Contains(reason, tc.says) {
 				t.Errorf("coverage reason = %q, want it to say %q", reason, tc.says)
 			}
 		})
@@ -1771,7 +1780,7 @@ func TestAMoveThroughAWordTheHookCannotNameIsNotFollowed(t *testing.T) {
 	t.Run("a body after a funsub is not placed where the string started", func(t *testing.T) {
 		root := tree(t, "x")
 		code, stdout, stderr := drive(t, bashCall(t, `echo ${ cd w; }; echo "$(cat x)"`, root))
-		deferred(t, code, stdout, stderr)
+		refusedUnsettled(t, code, stdout, stderr)
 	})
 	t.Run("a reader inside a funsub body defers", func(t *testing.T) {
 		root := tree(t, "x")
@@ -1846,7 +1855,7 @@ func TestACdThisCannotFollowLeavesTheOperandUnsettled(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, parent))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 				t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 			}
 		})
@@ -1856,7 +1865,7 @@ func TestACdThisCannotFollowLeavesTheOperandUnsettled(t *testing.T) {
 	t.Run("a CDPATH in the environment", func(t *testing.T) {
 		t.Setenv("CDPATH", "/tmp")
 		code, stdout, stderr := drive(t, bashCall(t, "cd "+base+" && cat "+name, parent))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 			t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 		}
 		code, stdout, stderr = drive(t, bashCall(t, "cd "+dir+" && cat "+name, parent))
@@ -1972,7 +1981,7 @@ func TestAnAssignmentThePortCannotTrustLeavesTheOperandUnresolved(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, t.TempDir()))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 				t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 			}
 		})
@@ -1997,7 +2006,7 @@ func TestAQuotedAssignmentDoesNotResolve(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, t.TempDir()))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 				t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 			}
 		})
@@ -2107,7 +2116,7 @@ func TestALoopListThePortCannotExpandRecordsTheOperand(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 				t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 			}
 		})
@@ -2132,7 +2141,7 @@ func TestALoopOverTheCandidateCapIsNotEnumerated(t *testing.T) {
 	t.Run("a list over the cap", func(t *testing.T) {
 		command := "for f in " + strings.Join(many, " ") + `; do cat "$f"; done`
 		code, stdout, stderr := drive(t, bashCall(t, command, dir))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 			t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 		}
 	})
@@ -2144,7 +2153,7 @@ func TestALoopOverTheCandidateCapIsNotEnumerated(t *testing.T) {
 		list := strings.Join(items, " ")
 		command := "for a in " + list + "; do for b in " + list + `; do cat "$a/$b"; done; done`
 		code, stdout, stderr := drive(t, bashCall(t, command, dir))
-		reason := deferred(t, code, stdout, stderr)
+		reason := refusedUnsettled(t, code, stdout, stderr)
 		if !strings.Contains(reason, "more than 256") {
 			t.Errorf("coverage reason = %q, want the cap named", reason)
 		}
@@ -2194,7 +2203,7 @@ func TestACaseArmDoesNotSettleWhatComesAfterIt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, t.TempDir()))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "not settled here") &&
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "not settled here") &&
 				!strings.Contains(reason, "expands at run time") {
 				t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 			}
@@ -2239,7 +2248,7 @@ func TestALoopHeaderInsideACaseArmBindsNothing(t *testing.T) {
 	dir := loopFixture(t)
 	command := `case x in y) for f in deploy.env; do :; done;; esac; cat "$f"`
 	code, stdout, stderr := drive(t, bashCall(t, command, dir))
-	if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
+	if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "expands at run time") {
 		t.Errorf("coverage reason = %q, want the operand unresolved", reason)
 	}
 }
@@ -2296,7 +2305,7 @@ func TestAnAppendToCDPATHLosesTheDirectoryToo(t *testing.T) {
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, filepath.Dir(dir)))
-			if reason := deferred(t, code, stdout, stderr); reason == "" {
+			if reason := refusedUnsettled(t, code, stdout, stderr); reason == "" {
 				t.Error("want a coverage record -- the cd target is a search")
 			}
 		})
@@ -2377,7 +2386,7 @@ func TestACDPATHAssignedEarlierInTheStringLosesTheDirectory(t *testing.T) {
 			command := strings.ReplaceAll(tc.command, "{A}", away)
 			code, stdout, stderr := drive(t, bashCall(t, command, cwd))
 			if tc.key == "away" {
-				if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+				if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 					t.Errorf("coverage reason = %q, want the move unfollowed", reason)
 				}
 				return
@@ -2440,7 +2449,7 @@ func TestANamerefLosesWhatItCouldAssign(t *testing.T) {
 			command := strings.ReplaceAll(tc.command, "{A}", filepath.Join(root, "away"))
 			code, stdout, stderr := drive(t, bashCall(t, command, filepath.Join(root, "cwd")))
 			if tc.local == "" {
-				if reason := deferred(t, code, stdout, stderr); reason == "" {
+				if reason := refusedUnsettled(t, code, stdout, stderr); reason == "" {
 					t.Error("want a coverage record -- the nameref may have assigned what the walk reads")
 				}
 				return
@@ -2619,8 +2628,8 @@ func TestAnEsacOperandDoesNotEndTheArm(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if code != 0 || stdout != "" || !strings.Contains(stderr, "changes directory first") {
-				t.Errorf("= %d, %q, %q; want a deferral recording the cd it cannot follow", code, stdout, stderr)
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "changes directory first") {
+				t.Errorf("reason = %q, want the cd it cannot follow", reason)
 			}
 		})
 	}
@@ -2836,7 +2845,7 @@ func TestASplitValueIsTheCommandItCarries(t *testing.T) {
 	} {
 		t.Run(command+" defers", func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "cannot follow") {
 				t.Errorf("coverage reason = %q, want it to say cannot follow", reason)
 			}
 		})

@@ -374,6 +374,23 @@ func walked(command, rewrite string) string {
 		command, fix)
 }
 
+// unsettledRead is the body for a reader whose file operand did not settle,
+// refused for its form as walked() refuses a recursive grep. why is the
+// resolver's sentence, which names the reader and the category of operand and
+// never the operand, so it is safe to repeat.
+func unsettledRead(command string, why error, rewrite string) string {
+	fix := fmt.Sprintf("pipe the %q straight into `%s`, with `set -o "+
+		"pipefail;` ahead of the command so its own exit status survives",
+		command, filterCommand())
+	if rewrite != "" {
+		fix = fmt.Sprintf("run it as `%s` instead", rewrite)
+	}
+	return fmt.Sprintf("%s. Nothing was sent. What it prints is still a buffer the "+
+		"filter can read, so to have the output scanned, %s: the filter writes the "+
+		"output when no rule matches it and withholds all of it, naming the rule and "+
+		"line, when one does.", strings.TrimSuffix(why.Error(), "."), fix)
+}
+
 // searched is the body for a Grep tool search in content mode over a directory.
 //
 // The pattern and path stay out of it: both are the caller's strings, and

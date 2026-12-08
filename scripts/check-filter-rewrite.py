@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""The command a recursive-grep refusal names runs, and does what it says.
+"""The command a filter refusal names runs, and does what it says.
 
-The hook refuses `grep -rn PAT .` and hands the model a rewrite: the same
+The hook refuses `grep -rn PAT .`, and a reader whose operand it cannot settle
+such as `cat $(echo f)`, and hands the model a rewrite: the same
 command with `set -o pipefail;` ahead of it and `<this binary> filter` as its
 last stage. The Go tests check the rewrite's text and that the hook allows it.
 Neither runs it, and running it is the half that can fail on a platform: the
@@ -52,7 +53,7 @@ def find_bash():
     return found
 
 
-def hook(binary, command, cwd):
+def hook(binary, command, cwd, stderr=False):
     payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
                "tool_input": {"command": command}, "cwd": str(cwd),
                "session_id": "check-filter-rewrite"}
@@ -62,7 +63,7 @@ def hook(binary, command, cwd):
         sys.exit(f"check-filter-rewrite: the hook exited {r.returncode} on "
                  f"{command!r}: {r.stderr.decode(errors='replace')}")
     if not r.stdout.strip():
-        return None, ""
+        return None, r.stderr.decode(errors="replace").strip() if stderr else ""
     out = json.loads(r.stdout)["hookSpecificOutput"]
     return out["permissionDecision"], out["permissionDecisionReason"]
 
@@ -172,6 +173,36 @@ def main():
             if r.returncode != 3 or r.stdout or b"AKIA" in r.stderr:
                 failures.append(f"{rewrite!r}: exit {r.returncode}, {len(r.stdout)} "
                                 f"bytes out, want 3 and the key in neither stream")
+
+        # A reader whose operand will not settle is refused toward the same
+        # filter (Q205). `$(echo …)` is an operand the hook cannot know and bash
+        # can, so the rewrite reads a real file: the clean one crosses, the key
+        # is withheld, and cat's own failure keeps its status through the pipe.
+        # The rewrite also has to leave no coverage record, since the filter
+        # read what the reader printed.
+        for name, want_rc, want_out in (("a.go", 0, True), ("sub/k.env", 3, False),
+                                        ("no-such-file", 1, False)):
+            command = f"cat $(echo {name})"
+            decision, reason = hook(binary, command, tree)
+            rewrite = rewrite_of(reason)
+            if decision != "deny" or not rewrite:
+                failures.append(f"{command!r}: decision {decision!r}, rewrite "
+                                f"{rewrite!r}; want deny with a rewrite")
+                continue
+            again, record = hook(binary, rewrite, tree, stderr=True)
+            if again is not None or record:
+                failures.append(f"{rewrite!r}: the hook answered {again!r} with "
+                                f"{record!r} on stderr, want no verdict and no record")
+            r = subprocess.run([bash, "-c", rewrite], cwd=tree, capture_output=True)
+            print(f"{command!r}: exit {r.returncode}, {len(r.stdout)} bytes out")
+            if r.returncode != want_rc:
+                failures.append(f"{rewrite!r}: exit {r.returncode}, want {want_rc}")
+            if want_out and b"func foo" not in r.stdout:
+                failures.append(f"{rewrite!r}: {len(r.stdout)} bytes out, want the file")
+            if not want_out and (r.stdout or b"AKIA" in r.stderr):
+                failures.append(f"{rewrite!r}: {len(r.stdout)} bytes out, want nothing "
+                                f"and the key in neither stream")
+            cases.append((command, want_rc, want_out))
 
     if failures:
         for f in failures:
