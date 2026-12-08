@@ -97,7 +97,7 @@ func TestADotDotAfterALinkThatDoesNotResolveOpensWhatBashOpens(t *testing.T) {
 	t.Run("cat Z*/../key.txt", func(t *testing.T) {
 		plant(t, dir, "key.txt", "PORT=3000\n")
 		code, stdout, stderr := drive(t, bashCall(t, "cat Z*/../key.txt", dir))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "glob") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "glob") {
 			t.Errorf("coverage reason = %q, want it to name the glob", reason)
 		}
 	})

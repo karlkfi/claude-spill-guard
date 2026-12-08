@@ -190,15 +190,17 @@ func TestAnOverriddenCallThatScansCleanIsStillSilent(t *testing.T) {
 
 // A scan that could not run defers, with or without the hatch.
 //
-// The unresolvable operand is the single largest case -- 197 of 509 coverage
-// blocks and 47 of 49 coverage confirmations in the week to 2026-09-05 -- so
-// this is the arm where a regression would cost the most. Both sides assert
+// The unresolvable operand was the single largest case -- 197 of 509 coverage
+// blocks and 47 of 49 coverage confirmations in the week to 2026-09-05. Since
+// Q205 a reader whose output reaches the model is refused toward the filter
+// instead, and the override downgrades that like any refusal; a reader that
+// prints no file content still defers, and is the arm here. Both sides assert
 // the same thing, because the override has nothing here to act on.
 func TestTheOverrideIsInertOnAScanThatCouldNotRun(t *testing.T) {
 	dir := t.TempDir()
 	for _, tc := range []struct{ name, command string }{
-		{"without it", `cat $SOME_VAR`},
-		{"with it", `SPILL_GUARD_OVERRIDE="it expands to a fixture" cat $SOME_VAR`},
+		{"without it", `wc -l $SOME_VAR`},
+		{"with it", `SPILL_GUARD_OVERRIDE="it expands to a fixture" wc -l $SOME_VAR`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))

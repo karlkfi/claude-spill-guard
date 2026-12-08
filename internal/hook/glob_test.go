@@ -163,7 +163,7 @@ func TestAGlobBashWouldExpandDifferentlyIsRecorded(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))
-			reason := deferred(t, code, stdout, stderr)
+			reason := refusedUnsettled(t, code, stdout, stderr)
 			if !strings.Contains(reason, tc.says) {
 				t.Errorf("reason = %q, want it to say %q", reason, tc.says)
 			}
@@ -402,7 +402,7 @@ func TestAGlobIsNotRecordedForAnExpandedGLOBIGNORE(t *testing.T) {
 	})
 	t.Run("written out, so it is recorded -- control", func(t *testing.T) {
 		code, stdout, stderr := drive(t, bashCall(t, "GLOBIGNORE=x; cat *.env", dir))
-		if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "changes how the shell expands") {
+		if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "changes how the shell expands") {
 			t.Errorf("reason = %q, want the record", reason)
 		}
 	})

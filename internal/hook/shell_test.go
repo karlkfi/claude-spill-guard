@@ -308,7 +308,7 @@ func TestARecursiveGlobIsNotAllowedUnderAShellThatRecursesIt(t *testing.T) {
 	t.Run("zsh reaches the key, so the call defers", func(t *testing.T) {
 		zsh := shellNamed(t, "zsh")
 		code, stdout, stderr := drive(t, bashCall(t, "cat **/*.env", dir))
-		reason := deferred(t, code, stdout, stderr)
+		reason := refusedUnsettled(t, code, stdout, stderr)
 		if !strings.Contains(reason, "recurses") {
 			t.Errorf("coverage reason = %q, want it to say the shell recurses `**`", reason)
 		}
@@ -400,7 +400,7 @@ func TestAGlobZshReadsDifferentlyDefers(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			shellNamed(t, "zsh")
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, cause) {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, cause) {
 				t.Errorf("coverage reason = %q, want it to name %q", reason, cause)
 			}
 		})
@@ -421,7 +421,7 @@ func TestAGlobZshReadsDifferentlyDefers(t *testing.T) {
 		t.Run(command+"/bash", func(t *testing.T) {
 			bashShell(t)
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
-			if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "changes how the shell expands") {
+			if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "changes how the shell expands") {
 				t.Errorf("coverage reason = %q, want the option change named", reason)
 			}
 		})
@@ -715,7 +715,7 @@ func TestAGlobDefersUnderAnUnmeasuredShell(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SHELL", sh)
 	t.Setenv("SHELL", sh)
 	code, stdout, stderr := drive(t, bashCall(t, "cat *.env", dir))
-	if reason := deferred(t, code, stdout, stderr); !strings.Contains(reason, "rather than bash") {
+	if reason := refusedUnsettled(t, code, stdout, stderr); !strings.Contains(reason, "rather than bash") {
 		t.Errorf("coverage reason = %q, want the unmeasured shell named", reason)
 	}
 }
@@ -729,7 +729,7 @@ func TestAGlobDefersWhereNothingNamesAShell(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_SHELL", "")
 	t.Setenv("SHELL", "")
 	code, stdout, stderr := drive(t, bashCall(t, "cat *.env", dir))
-	reason := deferred(t, code, stdout, stderr)
+	reason := refusedUnsettled(t, code, stdout, stderr)
 	if !strings.Contains(reason, "nothing on this machine names bash") {
 		t.Errorf("coverage reason = %q, want the unresolved ladder named", reason)
 	}

@@ -94,6 +94,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 	}
 	// Said only where nothing narrower was, which names what to change.
 	var unnamed error
+	// The first reader refused toward the filter, which Run weighs after the
+	// scan rather than before it; unsettled.go has why.
+	var unsettledReader *readerRefusal
 	// The first refusal, kept while the walk goes on for the gap's reason: an
 	// override turns it into a confirmation, and that has to name a key in a
 	// file the walk would otherwise have stopped short of. heard hears of it
@@ -309,6 +312,15 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			if !known || wrap.Builtin {
 				continue
 			}
+			// The filter reads what this reader prints, whichever files that
+			// turns out to be, so nothing below that this cannot settle is a
+			// gap in what crossed (Q205).
+			filtered := filteredLater(segments, i, dir, dirUnknown)
+			record := func(err error) {
+				if !filtered {
+					note(err)
+				}
+			}
 			// `xargs` hands the reader operands from its input, and a wrapper
 			// whose options could not be read may have been handed any of them,
 			// so the operands on the line are not all the files the command
@@ -324,7 +336,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 						continue
 					}
 				}
-				note(fmt.Errorf("in the %q here, a command wrapper ahead of it "+
+				record(fmt.Errorf("in the %q here, a command wrapper ahead of it "+
 					"supplies operands or options this cannot read, so which files "+
 					"it would read is not settled here", filepath.Base(tokens[0])))
 			}
@@ -369,7 +381,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			// `wc` and `sort` refuse one beside the flag and BSD `sort` ignores
 			// it.
 			if flags := readers.Indirect(tokens); len(flags) > 0 {
-				note(fmt.Errorf("a file operand is named indirectly "+
+				record(fmt.Errorf("a file operand is named indirectly "+
 					"through %q, so which files this command would read is not "+
 					"settled here", strings.Join(flags, ", ")))
 				lists := readers.IndirectLists(tokens)
@@ -382,7 +394,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			// prints key.env. A grep that prints no matched text sends nothing
 			// that would need read, for grep.go's reason.
 			if !quiet && substitutionOffOperands(tokens, operands) {
-				note(fmt.Errorf("in the %q here, an unquoted command substitution may "+
+				record(fmt.Errorf("in the %q here, an unquoted command substitution may "+
 					"expand to several words, so which files this command would read "+
 					"is not settled here", filepath.Base(tokens[0])))
 			}
@@ -397,6 +409,22 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			// walked after every literal in the string, by which time the segments
 			// after it may have moved the tracker.
 			here, hereUnknown := dir, dirUnknown
+			// An operand that will not settle is refused toward the filter
+			// where what the reader prints reaches the model; unsettled.go has
+			// the cases that keep deferring.
+			unsettled := func(err error) {
+				switch {
+				case filtered:
+				case isGrep && quiet, printsNoContent(tokens), follows(tokens), toFile(segment):
+					note(err)
+				case unsettledReader == nil:
+					rewrite := ""
+					if cur.depth == 0 {
+						rewrite = filteredRewrite(whole, segments, i, here, hereUnknown)
+					}
+					unsettledReader = &readerRefusal{command, err, rewrite}
+				}
+			}
 			open := func(paths []string) {
 				for _, path := range paths {
 					if seen[path] {
@@ -414,7 +442,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 							// absent file.
 							continue
 						}
-						note(unresolved{path, fmt.Errorf("reading a file this "+
+						record(unresolved{path, fmt.Errorf("reading a file this "+
 							"command would send: %w", osCause(err))})
 						continue
 					}
@@ -485,14 +513,14 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 						continue
 					}
 					if info.IsDir() {
-						note(unresolved{path, fmt.Errorf("in the %q here, a file "+
+						record(unresolved{path, fmt.Errorf("in the %q here, a file "+
 							"operand names a directory, and this scanner reads files rather "+
 							"than walking a tree, so what that operand would send was not "+
 							"read -- name the files instead", command)})
 						continue
 					}
 					if !info.Mode().IsRegular() {
-						note(unresolved{path, fmt.Errorf("in the %q here, a file "+
+						record(unresolved{path, fmt.Errorf("in the %q here, a file "+
 							"operand names something that is neither a file nor a "+
 							"directory, so what this command would send cannot be read "+
 							"here", command)})
@@ -535,7 +563,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 				// turns on.
 				cands, ok := v.candidates(operand)
 				if !ok {
-					note(unresolved{operand, fmt.Errorf("in the %q here, a file "+
+					unsettled(unresolved{operand, fmt.Errorf("in the %q here, a file "+
 						"operand names loop variables standing for more than %d paths, so "+
 						"which files this command would read was not enumerated here",
 						command, maxLoopCandidates)})
@@ -549,13 +577,13 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					}
 					switch {
 					case err != nil:
-						note(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
+						unsettled(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
 					case glob:
 						later = append(later, func() {
 							heard.globbing()
 							files, err := globbed(path)
 							if err != nil {
-								note(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
+								record(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
 								return
 							}
 							open(files)
@@ -618,16 +646,22 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 	for _, pending := range later {
 		pending()
 	}
-	if refused != nil && gap != nil {
-		return targets, errors.Join(refused, gap)
+	if refused == nil && gap == nil {
+		gap = unnamed
+	}
+	// A reader refused toward the filter is a gap beside a refusal, which
+	// is what it reports under one: its operand was not read either.
+	rest := gap
+	if unsettledReader != nil {
+		rest = errors.Join(unsettledReader, gap)
+	}
+	if refused != nil && rest != nil {
+		return targets, errors.Join(refused, rest)
 	}
 	if refused != nil {
 		return targets, refused
 	}
-	if gap == nil {
-		gap = unnamed
-	}
-	return targets, gap
+	return targets, rest
 }
 
 // onlyExpansionsRE matches a word with no literal text in it, as Segments leaves

@@ -51,7 +51,7 @@ func TestACoverageFailureIsWrittenToTheLog(t *testing.T) {
 	version.Version = "9.8.7"
 	t.Cleanup(func() { version.Version = was })
 	dir := t.TempDir()
-	code, stdout, stderr := drive(t, bashCall(t, "cat $SOME_VAR", dir))
+	code, stdout, stderr := drive(t, bashCall(t, "wc -l $SOME_VAR", dir))
 	deferred(t, code, stdout, stderr)
 
 	got := readCoverage(t)
@@ -133,7 +133,7 @@ func TestAFindingIsNotLoggedAsACoverageFailure(t *testing.T) {
 // which is the case withheld is for.
 func TestACoverageRecordCarriesNoScannedValue(t *testing.T) {
 	dir := t.TempDir()
-	command := "A=" + secret[:10] + "; B=" + secret[10:] + "; cat $HOME/$A$B"
+	command := "A=" + secret[:10] + "; B=" + secret[10:] + "; wc -l $HOME/$A$B"
 	code, stdout, stderr := drive(t, bashCall(t, command, dir))
 	deferred(t, code, stdout, stderr)
 	got := readCoverage(t)
@@ -435,7 +435,7 @@ func TestACoverageRecordWithholdsACWDARuleMatches(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	code, stdout, stderr := drive(t, bashCall(t, "cat $SOME_VAR", dir))
+	code, stdout, stderr := drive(t, bashCall(t, "wc -l $SOME_VAR", dir))
 	deferred(t, code, stdout, stderr)
 	got := readCoverage(t)
 	if len(got) != 1 {
@@ -621,7 +621,7 @@ func TestACoverageRecordNamesTheCall(t *testing.T) {
 		command string
 		want    string
 	}{
-		{"cat $SOME_VAR/notes.txt", "$SOME_VAR/notes.txt"},
+		{"wc -l $SOME_VAR/notes.txt", "$SOME_VAR/notes.txt"},
 		// rg rather than grep: a recursive grep over a directory is refused
 		// toward the output filter (grep.go), so it writes no record.
 		{"rg -n pat docs", filepath.Join(dir, "docs")},
@@ -730,7 +730,7 @@ func TestTheCoverageLogRotatesAtTheCap(t *testing.T) {
 // directory layout even though no value is in there.
 func TestTheCoverageLogIsNotWorldReadable(t *testing.T) {
 	dir := t.TempDir()
-	code, stdout, stderr := drive(t, bashCall(t, "cat $SOME_VAR", dir))
+	code, stdout, stderr := drive(t, bashCall(t, "wc -l $SOME_VAR", dir))
 	deferred(t, code, stdout, stderr)
 
 	fi, err := os.Stat(filepath.Join(os.Getenv("XDG_STATE_HOME"), "spill-guard", "coverage.jsonl"))
@@ -756,7 +756,7 @@ func TestAnUnwritableLogDoesNotChangeTheVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	code, stdout, stderr := driveRaw(bashCall(t, "cat $SOME_VAR", dir))
+	code, stdout, stderr := driveRaw(bashCall(t, "wc -l $SOME_VAR", dir))
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0: a logging failure must not block", code)
 	}
@@ -807,13 +807,13 @@ func TestACoverageRecordSaysWhatWasRead(t *testing.T) {
 	for _, tc := range []struct {
 		name, payload, want string
 	}{
-		{"a Bash operand", bashCall(t, `cat "$X"`, dir), command},
-		{"a Bash operand beside a file", bashCall(t, `cat notes.txt "$X"`, dir), command},
+		{"a Bash operand", bashCall(t, `wc -l "$X"`, dir), command},
+		{"a Bash operand beside a file", bashCall(t, `wc -l notes.txt "$X"`, dir), command},
 		{"a command that will not parse", bashCall(t, `cat "unbalanced`, dir), command},
 		{"PowerShell", powershellCall(t, "Get-Content notes.txt"), command},
 		{"a prompt", `{"hook_event_name":"UserPromptSubmit","prompt":"look at @deploy.env"}`, prompt},
-		{"a command holding a NUL, beside a file", bashCall(t, `cat notes.txt "$X" `+"\x00", dir), part},
-		{"a command holding a NUL", bashCall(t, `cat "$X" `+"\x00", dir), nothing},
+		{"a command holding a NUL, beside a file", bashCall(t, `wc -l notes.txt "$X" `+"\x00", dir), part},
+		{"a command holding a NUL", bashCall(t, `wc -l "$X" `+"\x00", dir), nothing},
 		{"PowerShell holding a NUL", powershellCall(t, "Get-Date \x00"), nothing},
 		{"a prompt holding a NUL", `{"hook_event_name":"UserPromptSubmit","prompt":"\u0000 look at @deploy.env"}`, nothing},
 		{"a Read of a directory", `{"hook_event_name":"PreToolUse","tool_name":"Read",` +

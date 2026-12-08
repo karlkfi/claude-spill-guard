@@ -347,7 +347,8 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 	} {
 		t.Run(command, func(t *testing.T) {
 			_, stdout, _ := drive(t, bashCall(t, command, t.TempDir()))
-			refused := stdout != ""
+			// A reader refused toward the filter is not the dump refused.
+			refused := stdout != "" && !strings.Contains(stdout, unsettledMark)
 			if refused != wantRefused {
 				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
 			}

@@ -224,7 +224,7 @@ Swept over 24,381 `Bash` calls and 521 `Read` calls in 238 transcript files on t
 |---|---|
 | Calls swept | 24,381 `Bash` (3 could not be segmented), 521 `Read` |
 | Segments whose command the reader table knows | 29,398 |
-| Reader operands resolved | 19,214, with 7,283 unresolvable — those blocked when this was taken, and defer since 2026-09-05 |
+| Reader operands resolved | 19,214, with 7,283 unresolvable — those blocked when this was taken, deferred from 2026-09-05, and since Q205 are refused toward the filter where the reader's output reaches the model |
 | Reads of a `.claude/settings*.json` | **29**, none of them a credential |
 | Reads of every other member of the class | **0** |
 | The same sweep with 12 planted class reads appended | 11 |
@@ -874,6 +874,7 @@ It now splits, because the inversion was measured and only half of it was earnin
 
 **A coverage failure defers.** An operand that will not resolve, a buffer nothing decoded, a scan past its budget — the hook writes no verdict at all, so the permission flow that would have run without it runs unchanged.
 Not an explicit `allow`, which would suppress the user's own rules; this has no opinion to spend on them, because it could not read the call.
+Two classes of unresolved operand are refused instead, because the output they send is a buffer the filter can read: [a recursive grep](#a-recursive-grep-is-scanned-through-a-filter-on-its-own-output) and, since Q205, [any reader whose output reaches the model](#an-unsettled-reader-operand-is-scanned-through-the-same-filter).
 
 **A gap does not hide a finding beside it.** The walk goes on past an operand it cannot settle, everything it did collect is scanned — the prompt or command string, and every file that resolved — and a match there blocks, with a notice that part of the call went unread.
 Only a call where nothing readable matched defers.
@@ -1861,6 +1862,34 @@ It reads the whole stream first, because a block has to withhold everything and 
 Output this cannot decode — a UTF-32 mark — is withheld rather than passed, since the filter was asked for by name and withholding is its only power.
 And the binary's own path is spliced into the rewrite, forward-slashed for Git Bash on Windows; `make filter-rewrite` runs the rewrite under a real bash on Linux, macOS and Windows, which is the only thing here that executes it.
 
+#### An unsettled reader operand is scanned through the same filter
+
+The argument above is about grep's output, and nothing in it is specific to grep.
+A reader whose operand will not settle -- a `$VAR` the string never assigned, a relative path past a `cd` this cannot follow, a glob or brace this cannot expand -- prints whatever that operand names, and the filter reads it whichever file that turns out to be.
+So since Q205 such a reader is refused toward the same rewrite, and the 2026-09-05 decision to defer is reversed for this class on Q203's argument: the refusals that measurement priced were walked around by the next call, and this one names a next call that is scanned.
+
+Q205 counted the class over under seven days to 2026-11-02 on one machine, joining each coverage record that names its operand to the command that wrote it, and the count was not re-taken for this change.
+Of 252 real records, 93 sent the reader's output to the model with no filter after it, 5 of those a `diff <(…)` misread rather than a real gap, and 10 were already piped into the filter.
+
+| Shape | Answer |
+|---|---|
+| `cat "$F"`, `cd "$D" && cat x`, `cat sub/{a,b}`, `grep pat "$F"` | denied; the reason carries `set -o pipefail; <command> \| <binary> filter` |
+| `cat "$F" \| spill-guard filter` | allowed, with no coverage record: the filter read what the reader printed |
+| `cat "$F" >&2 \| spill-guard filter` | denied with no rewrite: the reader's stdout never reaches the filter |
+| `wc "$F"`, `cmp "$F" b`, `diff -q "$F" b`, `grep -l pat "$F"` | defer: no file content crosses, so the filter would scan nothing |
+| `tail -f "$F"` | defers: the filter writes only when its input closes, and a follow never closes it |
+| `cat "$F" > out.txt` | defers: nothing reaches the model |
+
+**`pipefail` keeps every reader's exit status**, so status is no reason to exempt one.
+Driven 2026-11-01 with bash 5.3.15 and the v0.6.0 filter, `set -o pipefail; <c> | spill-guard filter` exits as `<c>` alone does for `diff a b` (1), `diff a a` (0), `cmp a b` (1), `cmp -s a b` (1) and `diff -q a b` (1).
+
+**The filter counts only where the reader's stdout reaches it**, and that is asked of every reader rather than only of grep: `Segment.StdoutAway` is the same field Q208 added, so `cat "$F" >&2 | spill-guard filter` sends the file to stderr and is refused.
+The rewrite is checked for the refused reader as well as for every recursive grep before it is offered, because appending a filter does not redirect a stdout already pointed elsewhere.
+
+**It is the one refusal decided after the scan.** Every other refusal stops the call before any buffer is read, because nothing read could change it.
+This one could be changed: a key in a file the walk did read would get the rewrite refused again, so a finding beside the gap blocks on the finding (Q204), and the refusal is the answer only when the scan matched nothing.
+`internal/hook/unsettled.go` carries it, and `make filter-rewrite` runs a `cat $(echo f)` rewrite under bash beside the grep ones.
+
 ### A glob operand is expanded, because bash settles it before the command runs
 
 A pattern is the one unresolved operand whose file set *is* settled at `PreToolUse`: bash expands it against the filesystem before the command sees an argv, no reader flag alters what the shell produced, and this process reads the same filesystem.
@@ -1958,7 +1987,7 @@ The key crossed on a clean exit with nothing written to the coverage log, and th
 **Both controls are load-bearing and a re-take fails quietly without them.** A silent allow is what this scanner does for a clean file, for one it could not read and for one it never opened, so the first arm on its own distinguishes nothing.
 The independent review of the row lost a cycle to exactly that: its first fixture planted `AKIAIOSFODNN7EXAMPLE`, which the `aws-placeholder` validator rejects by design, so the control exited 0 and the silent arm would have reproduced for the wrong reason.
 
-**So a glob operand zsh would expand differently is a coverage failure** -- `internal/hook/shell.go` resolves the ladder, `expand` refuses ahead of the options, and the call defers.
+**So a glob operand zsh would expand differently is a coverage failure** -- `internal/hook/shell.go` resolves the ladder, `expand` refuses ahead of the options, and the call defers, or since Q205 is [refused toward the filter](#an-unsettled-reader-operand-is-scanned-through-the-same-filter) where the reader's output reaches the model.
 It costs nothing where the shell is bash, which is the only shape this repo's own worktrees run under, and under zsh it replaces a silent allow with a record **for a glob operand**.
 A shell that is neither, and a ladder that settles on nothing, refuse every glob.
 
@@ -2146,7 +2175,7 @@ No offset arithmetic to survive a strip pass, and no keying on body text, which 
 So the marker records a `substState` carrying all four, and a body starts its own pass from a snapshot of it: `SP=/x; echo "$(cat $SP/f)"` resolves where `SP=/x; cat $SP/f` does, and `echo "$(cat *.env)"; shopt -s dotglob` expands its pattern under the options bash actually had.
 
 Positionally, and never whole.
-The end-of-string map is the direction this must not take -- it would substitute a value assigned *after* the body, opening a file bash never opened, where an unresolved operand merely defers.
+The end-of-string map is the direction this must not take -- it would substitute a value assigned *after* the body, opening a file bash never opened, where an unresolved operand merely defers or is refused toward the filter.
 Upstream reaches the same position with a `stable_vars`/`usable` pair, because its substitution walk carries no value map of its own; this one has carried the real map since marking arrived, so the snapshot is the state rather than a proxy for it.
 The two differ in both directions: narrower on value, since upstream may substitute a name's only literal from anywhere in the string, and wider on membership, since a name assigned twice is dropped by `stable_vars` outright and is held here at the value bash had where the body sits.
 
