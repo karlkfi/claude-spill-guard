@@ -302,16 +302,11 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
             {"name": "PowerShell", "input": {"command": f"Write-Output {key}",
                                              "description": "print"}},
             env_extra=real))
-        # The stated limit, pinned. A reader table moves this arm to must_block,
-        # and until then the record is what stands between it and silence.
-        gap = drive(claude, plugin, cwd,
-                    {"name": "PowerShell", "input": {"command": "Get-Content planted.txt",
-                                                     "description": "read"}},
-                    env_extra=real)
-        print(f"a PowerShell reader over the planted file: {gap}")
-        if '"tool":"PowerShell"' not in gap.state:
-            findings.append(f"a PowerShell call this cannot read left no coverage "
-                            f"record, so the gap is silent -- {gap}")
+        must_block("a PowerShell reader over the planted file", drive(
+            claude, plugin, cwd,
+            {"name": "PowerShell", "input": {"command": "Get-Content planted.txt",
+                                             "description": "read"}},
+            env_extra=real))
     return findings
 
 

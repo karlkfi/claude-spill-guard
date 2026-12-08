@@ -1420,10 +1420,30 @@ Three pieces look removable and are not:
 `make launcher` drives the string under each shell it finds on each platform, and `launcher-mutation-control` removes each of these and requires the gate to go red.
 `hook-harness.yml` drives it through the real harness, Windows PowerShell 5.1 and a non-ASCII path included.
 
-**The `PowerShell` tool is read as text and no further.** It is on when Git Bash is missing, its payload is `{"command", "description"}`, and `Get-Content planted.txt` returned the key to the model on that run.
+**The `PowerShell` tool is read when its command is plain words, and recorded otherwise.** It is on when Git Bash is missing, its payload is `{"command", "description"}`, and `Get-Content planted.txt` returned the key to the model on the 2026-11-04 run.
 The command string is scanned, and a key in it blocks.
-Its operands need a reader table this repo does not have and the bash port cannot segment PowerShell, so every such call defers with a coverage record.
-That is a real gap on that machine, not a clean result, and a read of `.env` through it is not refused either.
+
+The bash port cannot segment PowerShell, and writing a PowerShell parser is the hand-rolled shell parsing this repo refuses, so `internal/hook/powershell.go` reads only the commands where no parsing is needed.
+Its alphabet is ASCII letters, digits and `._-/\:`, with spaces, tabs, `;`, newlines and `|` between words.
+Inside it PowerShell has no quote, escape or expansion state, every word is a bare string or a `-Parameter`, and splitting on whitespace is the tokenizer PowerShell itself would be; anything outside it is a coverage record and opens nothing.
+Non-ASCII is outside it on purpose, because PowerShell reads the Unicode dashes and quotes as its own.
+
+Within that alphabet a stage is read only when its command is in one of three tables:
+
+| Table | Commands | What it reads |
+|---|---|---|
+| Readers | `Get-Content`, `gc`, `cat`, `type`, `Select-String`, `sls` | every word that is not a `-Parameter`, as a file, `-Name:value` included |
+| Listers | `Get-ChildItem`, `gci`, `ls`, `dir` | nothing, except that a bare `env:` as the last stage is refused as an `env` dump is |
+| Neutral | `Select-Object`, `Sort-Object`, `Measure-Object`, `Write-Output`, `Write-Host` | nothing |
+
+Taking every non-parameter word as a file over-reads rather than under-reads: a pattern or a count that names no file opens nothing, and telling a parameter's value from a path means knowing each cmdlet's parameters under the prefix abbreviation PowerShell allows.
+Any other command records, which is stricter than `Bash`, where a command with no row contributes no operands: PowerShell names resolve through aliases and functions at run time, and dozens of cmdlets emit what a `-Path` names.
+Past such a command a relative word records too, since it may have changed directory, and a reader that is not the first stage records because it also reads what the stage before hands it.
+A gap does not hide a finding beside it, as on every other surface.
+
+A read of a guarded path is refused when the reader is the last stage, and `Get-ChildItem env:` is refused when nothing follows it; both reasons name a PowerShell remedy rather than the Bash one.
+`SPILL_GUARD_OVERRIDE=` is still read on `Bash` alone.
+What a record costs on such a machine is unmeasured: no coverage log from one has been read.
 An interactive session was not driven, only `claude -p`, and whether the server flag that turns this tool on beside Git Bash is on for any account cannot be read from here.
 
 ### The third shape is a timeout, and it is the one this repo configures

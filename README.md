@@ -96,8 +96,8 @@ claude plugin install spill-guard@spill-guard
 
 Hooks are read when a session starts, so start a new one.
 
-On Windows without Git for Windows, Claude's shell is PowerShell. spill-guard scans `Read`, prompts and PowerShell command strings there, but not the files a PowerShell command opens.
-Those calls are recorded.
+On Windows without Git for Windows, Claude's shell is PowerShell. spill-guard scans PowerShell command strings there, and the files `Get-Content` and `Select-String` are pointed at when the command holds no quoting, variables or other syntax.
+Any other PowerShell command, and one running a command spill-guard has no table for, is recorded rather than read.
 
 ### Check that the hook is live
 

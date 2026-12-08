@@ -736,7 +736,7 @@ func toolTargets(call payload, heard *reach) ([]target, error) {
 		if in.Command == nil {
 			return nil, errors.New("the PowerShell call names no command")
 		}
-		return powershellTargets(*in.Command)
+		return powershellTargets(*in.Command, call.CWD, heard)
 	default:
 		// Not a tool this package scans. The set above is closed and named so
 		// that hooks.json's matcher can be held to it; a tool arriving here is

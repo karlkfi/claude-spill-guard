@@ -810,11 +810,11 @@ func TestACoverageRecordSaysWhatWasRead(t *testing.T) {
 		{"a Bash operand", bashCall(t, `cat "$X"`, dir), command},
 		{"a Bash operand beside a file", bashCall(t, `cat notes.txt "$X"`, dir), command},
 		{"a command that will not parse", bashCall(t, `cat "unbalanced`, dir), command},
-		{"PowerShell", powershellCall(t, "Get-Content notes.txt"), command},
+		{"PowerShell", powershellCall(t, `Get-Content "notes.txt"`, dir), command},
 		{"a prompt", `{"hook_event_name":"UserPromptSubmit","prompt":"look at @deploy.env"}`, prompt},
 		{"a command holding a NUL, beside a file", bashCall(t, `cat notes.txt "$X" `+"\x00", dir), part},
 		{"a command holding a NUL", bashCall(t, `cat "$X" `+"\x00", dir), nothing},
-		{"PowerShell holding a NUL", powershellCall(t, "Get-Date \x00"), nothing},
+		{"PowerShell holding a NUL", powershellCall(t, "Get-Date \x00", dir), nothing},
 		{"a prompt holding a NUL", `{"hook_event_name":"UserPromptSubmit","prompt":"\u0000 look at @deploy.env"}`, nothing},
 		{"a Read of a directory", `{"hook_event_name":"PreToolUse","tool_name":"Read",` +
 			`"tool_input":{"file_path":` + quote(t, dir) + `}}`, path},

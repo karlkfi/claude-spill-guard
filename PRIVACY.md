@@ -18,7 +18,7 @@ It is generated rather than kept by hand, because the list it replaced was writt
 | `PreToolUse` | `Bash` | the command string, and the files its readers are pointed at |
 | `PreToolUse` | `Read` | the `file_path`, and the file it names |
 | `PreToolUse` | `Grep` | the `pattern`, `path`, `glob` and `type`, and the file a `path` names when it names one file |
-| `PreToolUse` | `PowerShell` | the command string, and not the files it opens |
+| `PreToolUse` | `PowerShell` | the command string, and the files `Get-Content` and `Select-String` are pointed at in a command with no quoting, variables or other syntax |
 | `UserPromptSubmit` | every prompt | the prompt, and the files its `@` tokens name |
 
 The binary reads `BASHOPTS`, `CDPATH`, `CLAUDE_CODE_SHELL`, `GIT_CEILING_DIRECTORIES`, `GIT_DIR`, `GIT_WORK_TREE`, `HOME`, `SHELL`, `TMPDIR` and `XDG_STATE_HOME` from its environment, and nothing else.
