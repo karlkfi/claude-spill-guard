@@ -378,10 +378,13 @@ func walked(command, rewrite string) string {
 // refused for its form as walked() refuses a recursive grep. why is the
 // resolver's sentence, which names the reader and the category of operand and
 // never the operand, so it is safe to repeat.
-func unsettledRead(command string, why error, rewrite string) string {
+func unsettledRead(command string, why error, rewrite string, away bool) string {
 	fix := fmt.Sprintf("pipe the %q straight into `%s`, with `set -o "+
 		"pipefail;` ahead of the command so its own exit status survives",
 		command, filterCommand())
+	if away {
+		fix = "drop the redirect that sends its output past a pipe, and " + fix
+	}
 	if rewrite != "" {
 		fix = fmt.Sprintf("run it as `%s` instead", rewrite)
 	}

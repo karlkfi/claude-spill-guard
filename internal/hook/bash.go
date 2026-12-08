@@ -445,7 +445,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					if cur.depth == 0 {
 						rewrite = filteredRewrite(whole, segments, i, here, hereUnknown)
 					}
-					unsettledReader = &readerRefusal{command, err, rewrite}
+					unsettledReader = &readerRefusal{command, err, rewrite, segment.StdoutAway}
 				}
 			}
 			open := func(paths []string) {

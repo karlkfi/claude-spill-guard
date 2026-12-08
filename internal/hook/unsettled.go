@@ -37,11 +37,14 @@ type readerRefusal struct {
 	why error
 	// rewrite is the whole command with the filter appended, or "".
 	rewrite string
+	// away is the reader's own stdout redirected elsewhere, which a pipe into
+	// the filter would not receive.
+	away bool
 }
 
 func (r *readerRefusal) Error() string { return r.why.Error() }
 
-func (r *readerRefusal) reason() string { return unsettledRead(r.command, r.why, r.rewrite) }
+func (r *readerRefusal) reason() string { return unsettledRead(r.command, r.why, r.rewrite, r.away) }
 
 // unfiltered is the reader refused toward the filter in err, or nil.
 //

@@ -97,20 +97,28 @@ func TestAnUnsettledReaderIsRefusedTowardTheFilter(t *testing.T) {
 // and so is the same command already carrying the filter.
 func TestAReaderWhoseStdoutMissesTheFilterIsNotFiltered(t *testing.T) {
 	dir := unsettledTree(t)
-	for _, command := range []string{
-		`cat "$F" >&2`,
-		`cat "$F" >&2 | spill-guard filter`,
-		`cat "$F" | tee /dev/stderr | spill-guard filter`,
-		`echo $(cat "$F")`,
+	for _, tc := range []struct {
+		command string
+		away    bool
+	}{
+		{`cat "$F" >&2`, true},
+		{`cat "$F" >&2 | spill-guard filter`, true},
+		{`cat "$F" | tee /dev/stderr | spill-guard filter`, false},
+		{`echo $(cat "$F")`, false},
 	} {
-		t.Run(command, func(t *testing.T) {
-			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+		t.Run(tc.command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, tc.command, dir))
 			reason := refusedUnsettled(t, code, stdout, stderr)
 			if rewrite := rewriteIn(reason); rewrite != "" {
 				t.Errorf("rewrite = %q, want none", rewrite)
 			}
 			if !strings.Contains(reason, "set -o pipefail;") || !strings.Contains(reason, " filter`") {
 				t.Errorf("the reason does not say what to append: %q", reason)
+			}
+			// Piping a reader whose stdout is redirected away is refused again,
+			// so the reason has to say to drop the redirect first.
+			if got := strings.Contains(reason, "drop the redirect"); got != tc.away {
+				t.Errorf("reason says to drop the redirect = %v, want %v: %q", got, tc.away, reason)
 			}
 		})
 	}
