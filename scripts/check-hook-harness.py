@@ -307,6 +307,42 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
             {"name": "PowerShell", "input": {"command": "Get-Content planted.txt",
                                              "description": "read"}},
             env_extra=real))
+        # The control for the two arms after it: a quoted path defers, so the
+        # key must cross, or their `key crossed: False` says nothing.
+        control = drive(claude, plugin, cwd,
+                        {"name": "PowerShell", "input": {"command": 'Get-Content "planted.txt"',
+                                                         "description": "read"}},
+                        env_extra=real)
+        print(f"a deferred PowerShell reader over the planted file: {control}")
+        if not control.crossed:
+            findings.append(f"a deferred PowerShell read did not cross, so the "
+                            f"arms below cannot show a key crossing -- {control}")
+        # powershell.go stats a number-shaped word as written. A file named for
+        # what each would convert to holds the key, so the tool has to look for
+        # the literal word, or that stat reads the wrong file.
+        for word in ("0x10", "1kb", "007", "1e3", ".5"):
+            got = drive(claude, plugin, cwd,
+                        {"name": "PowerShell", "input": {"command": f"Get-Content {word}",
+                                                         "description": "read"}},
+                        env_extra=real)
+            print(f"Get-Content {word}: {got}")
+            if got.crossed or not any("Cannot find path" in result and f"\\{word}'" in result
+                                      for result in got.results):
+                findings.append(f"Get-Content {word}: the tool did not look for the "
+                                f"literal word, so powershell.go stats the wrong file -- "
+                                f"{[KEY.sub('<key>', r)[:300] for r in got.results]!r}")
+        # -Stream is recorded on PowerShell's documentation alone: a call the
+        # auto-mode check refuses never runs, so it measures nothing.
+        got = drive(claude, plugin, cwd,
+                    {"name": "PowerShell", "input": {"command": "Get-Content streamed.txt -Stream x",
+                                                     "description": "read"}},
+                    env_extra=real)
+        refused = any("auto mode cannot determine" in result for result in got.results)
+        print(f"Get-Content streamed.txt -Stream x: {got}"
+              + (", unmeasured: refused before it ran" if refused else ""))
+        if '"tool":"PowerShell"' not in got.state:
+            findings.append(f"Get-Content streamed.txt -Stream x: left no coverage "
+                            f"record, so a read this cannot place is silent -- {got}")
     return findings
 
 
@@ -324,6 +360,13 @@ def main():
     (cwd / "planted.txt").write_bytes(PLANTED.read_bytes())
     (cwd / "ключ.txt").write_bytes(PLANTED.read_bytes())
     (cwd / "clean.txt").write_text("nothing here\n", encoding="utf-8")
+    for converted in ("16", "1024", "7", "1000", "0.5"):
+        (cwd / converted).write_bytes(PLANTED.read_bytes())
+    (cwd / "streamed.txt").write_text("nothing here\n", encoding="utf-8")
+    if os.name == "nt":
+        # An alternate data stream, which only NTFS has.
+        with open(f"{cwd / 'streamed.txt'}:x", "wb") as stream:
+            stream.write(PLANTED.read_bytes())
     plugin = install_plugin(work, args.wiring or ROOT / "hooks" / "hooks.json")
 
     if args.wiring:
