@@ -1909,7 +1909,9 @@ Of 252 real records, 93 sent the reader's output to the model with no filter aft
 | `cat "$F" >&2 \| spill-guard filter` | denied with no rewrite: the reader's stdout never reaches the filter |
 | `wc "$F"`, `cmp "$F" b`, `diff -q "$F" b`, `grep -l pat "$F"` | defer: no file content crosses, so the filter would scan nothing |
 | `tail -f "$F"` | defers: the filter writes only when its input closes, and a follow never closes it |
-| `cat "$F" > out.txt` | defers: nothing reaches the model |
+| `cat "$F" > out.txt`, `cat "$F" \| sort > out.txt` | defers: nothing reaches the model |
+| `cat "$F" \| tee /dev/stderr \| sort > out.txt`, `{ cat "$F"; } \| sort > out.txt` | denied: a copy reaches stderr, and a grouped reader is not followed to the last stage |
+| `x=$(cat "$F")` | denied: the value can be printed later, and whether it is is not read here (Q301) |
 
 **`pipefail` keeps every reader's exit status**, so status is no reason to exempt one.
 Driven 2026-11-01 with bash 5.3.15 and the v0.6.0 filter, `set -o pipefail; <c> | spill-guard filter` exits as `<c>` alone does for `diff a b` (1), `diff a a` (0), `cmp a b` (1), `cmp -s a b` (1) and `diff -q a b` (1).

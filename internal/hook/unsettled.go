@@ -125,6 +125,24 @@ func hasFlag(tokens []string, want, valued string, long ...string) bool {
 	return false
 }
 
+// pipedToFile reports whether the pipeline segment i feeds ends in a command
+// whose stdout lands in a file, with no stage copying around it on the way, as
+// `cat "$F" | sort > out.txt` does. A reader inside a group or a subshell is not
+// read here, and stays refused.
+func pipedToFile(segments []bash.Segment, i int) bool {
+	end, outer := enclosing(segments, i)
+	if outer != nil || segments[i].StdoutAway {
+		return false
+	}
+	view, last := pipelineFrom(segments[:end], i)
+	if last == 0 {
+		return false
+	}
+	final := finalCommand(view, last)
+	return toFile(view[final]) && !copiedAround(view, 0, final, "", true, true) &&
+		!bodiesAround(view, 0, len(view)-1, false)
+}
+
 // toFile reports whether a segment's stdout lands in a file rather than in the
 // tool result: `> out`, `> /dev/null`, but not `> /dev/stdout` or a tty.
 func toFile(s bash.Segment) bool {

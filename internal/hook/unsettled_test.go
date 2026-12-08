@@ -147,6 +147,10 @@ func TestTheExemptReadersKeepDeferring(t *testing.T) {
 		{`tail --follow=name "$F"`, `tail -n f "$F"`},
 		{`cat "$F" > out.txt`, `cat "$F" > /dev/tty`},
 		{`cat "$F" > /dev/null`, `cat "$F" 2> /dev/null`},
+		{`cat "$F" | sort > out.txt`, `cat "$F" | sort`},
+		{`cat "$F" | sort | uniq > /dev/null`, `cat "$F" | sort | uniq >&2`},
+		{`cat "$F" | sort -u > out.txt; echo ok`, `cat "$F" | tee /dev/stderr | sort > out.txt`},
+		{`grep x "$F" | sort > out.txt`, `{ grep x "$F"; } | sort > out.txt`},
 	} {
 		t.Run(tc.exempt, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.exempt, dir))
