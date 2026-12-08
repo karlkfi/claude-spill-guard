@@ -94,7 +94,10 @@ That failing arm is what makes the `Hooks (2) PreToolUse, UserPromptSubmit` besi
 **The command in `hooks.json` is one string two shells read differently, and it is not simplifiable.** Claude Code runs a hook under PowerShell on Windows with no Git Bash, where the plain `"<path>" hook` is a parse error, exit 1, and scans nothing with nothing blocking: driven 2026-11-04, a planted key crossed.
 Exec form fails on every platform, a leading `&` blocks every call under bash, and a second entry with `shell: powershell` raises a hook error on every call on a Mac. zsh, which `CLAUDE_CODE_SHELL_PREFIX` can bring in, parses the whole string before running any of it, so the trailing `: '` and `#'` are load-bearing too.
 The table is in `docs/design/README.md` under *The hook command has to parse under two shells*, `make launcher` drives the string under each shell, and `hook-harness.yml` drives it through a real `claude` and a loopback fake of the API, which needs no credential.
-The `PowerShell` tool's command string is scanned; its file operands are not, and every such call is a coverage record.
+The `PowerShell` tool's command string is scanned, and so are the files `Get-Content` and `Select-String` name, but only in a command made of ASCII words and `._-/\:`, split by whitespace, `;` and `|`.
+That alphabet is the whole of the tokenizer: inside it PowerShell has no quote or expansion state, so splitting on whitespace is its own reading, and anything outside it — a quote, `$`, a bracket, a Unicode dash — is a coverage record rather than a parse.
+A command with no row in `internal/hook/powershell.go`'s tables records too, unlike on `Bash`, because PowerShell names resolve through aliases at run time and dozens of cmdlets emit what a `-Path` names.
+Do not widen the alphabet by porting `internal/bash`'s quote handling: that is the hand-rolled parser this file forbids, and this machine has no `pwsh` to drive one against.
 
 The timeout is 60 seconds, matching branch-guard, and **expiry allows the call** — driven 2026-09-03 on 2.1.251, both events.
 The hook is killed, its verdict discarded, and the only trace is a `hook_cancelled` attachment in the transcript that nothing here showed reaching the model or the person.

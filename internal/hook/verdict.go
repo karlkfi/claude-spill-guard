@@ -426,6 +426,34 @@ func guarded(path, class string) string {
 		named(path), class)
 }
 
+// guardedPowershell is guarded's body for a PowerShell reader. Its remedy holds
+// braces, which powershell.go does not read, so it says that the call it names
+// runs on the record rather than claiming the scan guarded's does.
+func guardedPowershell(path, class string) string {
+	return fmt.Sprintf("%q is %s, and this refused to read it on that alone. "+
+		unopened+" If you want the names in the file rather than its values, "+
+		"`Get-Content FILE | ForEach-Object { $_.Split('=')[0] }` sends the names "+
+		"alone and is not refused, though a command holding braces is one this "+
+		"does not read, so it runs with a coverage record rather than a scan. This "+
+		"reaches the PowerShell readers it knows and no others, so read it as a net "+
+		"for the accident rather than as a claim that the path is guarded.",
+		named(path), class)
+}
+
+// dumpedPowershell is dumped's body for Get-ChildItem env:, with remedies a
+// session that has no Git Bash can run.
+func dumpedPowershell(command string) string {
+	return fmt.Sprintf("a %q here would write the whole environment into what "+
+		"this call sends back, and no rule can look first: those values exist "+
+		"only in the tool process, so there is no buffer anywhere to open. "+
+		"Nothing was sent. Ask for what you need instead -- `$env:PATH` for one "+
+		"variable, `Test-Path env:FOO` to check one is set without printing it, "+
+		"or `Get-ChildItem env: | Select-Object Name` for the names alone. This "+
+		"is a net for the accident and not a wall: a session that means to read "+
+		"one value still can, and what crosses is kept in a transcript.",
+		command)
+}
+
 // spliced is guarded's body for an `@` token in a prompt.
 func spliced(path, class string) string {
 	return fmt.Sprintf("%q is %s, and this refused to splice it into the "+

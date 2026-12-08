@@ -79,7 +79,10 @@ SURFACES = {
     ("PreToolUse", "Read"): "the `file_path`, and the file it names",
     ("PreToolUse", "Grep"): "the `pattern`, `path`, `glob` and `type`, and "
                             "the file a `path` names when it names one file",
-    ("PreToolUse", "PowerShell"): "the command string, and not the files it opens",
+    ("PreToolUse", "PowerShell"): "the command string, and the files `Get-Content` "
+                                  "and `Select-String` are pointed at in a "
+                                  "command with no quoting, variables or other "
+                                  "syntax",
     ("UserPromptSubmit", None): "the prompt, and the files its `@` tokens name",
 }
 
@@ -346,6 +349,9 @@ def payloads(sb, line):
             ("the command string",
              {"hook_event_name": "PreToolUse", "tool_name": "PowerShell",
               "tool_input": {"command": "Write-Output " + shlex.quote(line)}}),
+            ("a reader's file operand",
+             {"hook_event_name": "PreToolUse", "tool_name": "PowerShell",
+              "tool_input": {"command": "Get-Content " + str(sb.planted)}}),
         ],
         ("UserPromptSubmit", None): [
             ("the prompt text", {**prompt, "prompt": "deploy with " + line}),

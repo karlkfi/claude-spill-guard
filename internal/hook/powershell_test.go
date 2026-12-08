@@ -1,20 +1,21 @@
 package hook
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func powershellCall(t *testing.T, command string) string {
+func powershellCall(t *testing.T, command, cwd string) string {
 	t.Helper()
-	return `{"hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":` +
-		quote(t, command) + `}}`
+	return `{"hook_event_name":"PreToolUse","tool_name":"PowerShell","cwd":` +
+		quote(t, cwd) + `,"tool_input":{"command":` + quote(t, command) + `}}`
 }
 
-// The command string is what this surface reads, so a key in it blocks even
-// though the same call also carries the gap.
+// The command string is what this surface reads, so a key in it blocks.
 func TestAKeyInAPowerShellCommandBlocks(t *testing.T) {
-	code, stdout, stderr := drive(t, powershellCall(t, "Write-Output "+secret))
+	code, stdout, stderr := drive(t, powershellCall(t, "Write-Output "+secret, t.TempDir()))
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, stderr)
 	}
@@ -23,19 +24,127 @@ func TestAKeyInAPowerShellCommandBlocks(t *testing.T) {
 	}
 }
 
-// A clean command is a record rather than an allow. Nothing here read the file
-// this one opens, so exit 0 with nothing on stderr would report a scan that did
-// not happen.
-func TestACleanPowerShellCommandDefersAndIsRecorded(t *testing.T) {
-	code, stdout, stderr := drive(t, powershellCall(t, "Get-Content notes.txt"))
+// The arm check-hook-harness.py drives on windows-latest, and the spellings
+// beside it. Before this every one of them deferred with the key unread.
+func TestAPowerShellReaderOverAPlantedFileBlocks(t *testing.T) {
+	dir, name := planted(t)
+	writeFile(t, dir, "16", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	writeFile(t, dir, "2024-notes.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	for _, command := range []string{
+		"Get-Content " + name,
+		"GET-CONTENT " + name,
+		"gc " + name,
+		"cat " + name,
+		"type " + name,
+		"Get-Content -Path " + name,
+		"Get-Content -Path:" + name,
+		"Get-Content -LiteralPath " + name + " -TotalCount 5",
+		"Get-Content -Raw " + name,
+		"Select-String AKIA " + name,
+		"sls -Pattern AKIA -Path " + name,
+		"Get-Content " + name + " | Select-Object -First 5",
+		"Get-Content " + filepath.Join(dir, name),
+		"Write-Output hi; Get-Content " + name,
+		"Write-Output hi\nGet-Content " + name,
+		// A number-shaped word names the file it spells.
+		"Get-Content 16",
+		"Get-Content 2024-notes.txt",
+		// A gap elsewhere in the call does not hide the finding beside it.
+		"Get-Content " + name + "; git status",
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, powershellCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if got := verdictOf(t, stdout); got != "deny" {
+				t.Fatalf("permissionDecision = %q, want deny", got)
+			}
+			if !strings.Contains(reasonOf(t, stdout), "aws-access-key-id") {
+				t.Errorf("reason does not name the rule: %q", stdout)
+			}
+		})
+	}
+}
+
+// What every PowerShell call cost before: a record, on a call this can now read
+// whole. A word that names no file -- a pattern, a count -- opens nothing.
+func TestAPowerShellCallThisReadsWholeIsAllowedWithNoRecord(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "notes.txt", "nothing here\n")
+	for _, command := range []string{
+		"Get-Content notes.txt",
+		"Select-String TODO notes.txt",
+		"Get-Content notes.txt -Tail 5 | Sort-Object | Measure-Object",
+		"Get-ChildItem",
+		"dir -Recurse",
+		"Get-ChildItem env: | Select-Object Name",
+		"Write-Output hello",
+	} {
+		t.Run(command, func(t *testing.T) {
+			allowed(t, powershellCall(t, command, dir))
+			if got := readCoverage(t); len(got) != 0 {
+				t.Errorf("coverage records = %+v, want none", got)
+			}
+		})
+	}
+}
+
+// Everything this does not read defers with a record and opens nothing,
+// including a key in the file it names: the alphabet and the tables are the
+// whole of what this claims to read.
+func TestAPowerShellCallThisCannotReadDefersAndIsRecorded(t *testing.T) {
+	dir, name := planted(t)
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "notes.txt", "nothing here\n")
+	for _, command := range []string{
+		`Get-Content "` + name + `"`,
+		"Get-Content '" + name + "'",
+		"Get-Content $f",
+		"Get-Content deploy.*",
+		"& gc " + name,
+		"Get-Content " + name + " 2>&1",
+		"Get-Content `" + name,
+		"Get-Content –Path " + name,
+		"Get-Content --% " + name,
+		// These two read notes.txt and record the word they cannot place.
+		"Get-Content -- notes.txt",
+		"Get-Content notes.txt || Write-Output x",
+		"Get-Content " + name + " # comment",
+		"git status",
+		// A command this has no table for may change directory.
+		"Set-Location sub; Get-Content " + name,
+		"Get-ChildItem | Select-String AKIA",
+		"Get-Content env:AWS_SECRET_ACCESS_KEY",
+		"Get-Content C:" + name,
+		"Get-Content sub",
+		"Get-Content",
+		"Get-ChildItem variable:",
+		// An alternate data stream, not the file: the key in the file is not
+		// what this sends, so it is not read either.
+		"Get-Content " + name + " -Stream x",
+		"Get-Content notes.txt -St x",
+		"gc notes.txt -STREAM:x",
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, powershellCall(t, command, dir))
+			deferred(t, code, stdout, stderr)
+			got := readCoverage(t)
+			if len(got) != 1 || got[0].Tool != ToolPowerShell {
+				t.Fatalf("coverage records = %+v, want one for %s", got, ToolPowerShell)
+			}
+		})
+	}
+}
+
+// A relative word needs a directory to resolve against, and a payload with
+// none is a gap rather than this process's own directory.
+func TestAPowerShellReaderWithNoWorkingDirectoryDefers(t *testing.T) {
+	code, stdout, stderr := drive(t,
+		`{"hook_event_name":"PreToolUse","tool_name":"PowerShell","tool_input":{"command":"Get-Content notes.txt"}}`)
 	deferred(t, code, stdout, stderr)
-	if !strings.Contains(stderr, "PowerShell") {
-		t.Errorf("the record does not say which surface it is: %q", stderr)
-	}
-	got := readCoverage(t)
-	if len(got) != 1 || got[0].Tool != ToolPowerShell {
-		t.Fatalf("coverage records = %+v, want one for %s", got, ToolPowerShell)
-	}
 }
 
 // A payload with no command is one nobody can act on. Falling through as an
@@ -45,5 +154,58 @@ func TestAPowerShellCallWithNoCommandDoesNotPassAsClean(t *testing.T) {
 	deferred(t, code, stdout, stderr)
 	if !strings.Contains(stderr, "names no command") {
 		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+// guarded.go's refusal, with a remedy a session that has no Git Bash can run.
+func TestAPowerShellReadOfAGuardedPathIsRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for _, command := range []string{"Get-Content " + name, "type " + name, "Write-Output x | gc " + name} {
+		t.Run(command, func(t *testing.T) {
+			_, stdout, _ := drive(t, powershellCall(t, command, dir))
+			if got := verdictOf(t, stdout); got != "deny" {
+				t.Fatalf("permissionDecision = %q, want deny", got)
+			}
+			reason := reasonOf(t, stdout)
+			if !strings.Contains(reason, "a dotenv file") || !strings.Contains(reason, "ForEach-Object") {
+				t.Errorf("the reason does not name the class and the PowerShell remedy: %q", reason)
+			}
+			if strings.Contains(reason, "cut -d=") {
+				t.Errorf("the reason names a Bash remedy to a PowerShell session: %q", reason)
+			}
+		})
+	}
+}
+
+// A stage after the read is the careful form, and is not refused: the file is
+// still opened and scanned, so a key in it still blocks.
+func TestAFilteredPowerShellReadOfAGuardedPathIsScannedNotRefused(t *testing.T) {
+	dir, _ := dotenv(t)
+	allowed(t, powershellCall(t, "Get-Content .env | Select-Object -First 1", dir))
+
+	keyed := t.TempDir()
+	writeFile(t, keyed, ".env", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	_, stdout, _ := drive(t, powershellCall(t, "Get-Content .env | Select-Object -First 1", keyed))
+	if !strings.Contains(reasonOf(t, stdout), "aws-access-key-id") {
+		t.Errorf("a key in the filtered read was not found: %q", stdout)
+	}
+}
+
+// shape.go's refusal, and its bar: the form with a stage after it passes.
+func TestAPowerShellEnvironmentDumpIsRefusedOnItsShape(t *testing.T) {
+	for _, command := range []string{"Get-ChildItem env:", "gci Env:\\", "dir env:/", "ls -Path env:", "Get-ChildItem -Path:env:"} {
+		t.Run(command, func(t *testing.T) {
+			_, stdout, _ := drive(t, powershellCall(t, command, t.TempDir()))
+			if got := verdictOf(t, stdout); got != "deny" {
+				t.Fatalf("permissionDecision = %q, want deny", got)
+			}
+			reason := reasonOf(t, stdout)
+			if !strings.Contains(reason, "Get-ChildItem env: | Select-Object Name") {
+				t.Errorf("the reason does not name the PowerShell filtered form: %q", reason)
+			}
+			if strings.Contains(reason, "printenv") {
+				t.Errorf("the reason names a Bash remedy to a PowerShell session: %q", reason)
+			}
+		})
 	}
 }
