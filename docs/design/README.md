@@ -1425,7 +1425,7 @@ The command string is scanned, and a key in it blocks.
 
 The bash port cannot segment PowerShell, and writing a PowerShell parser is the hand-rolled shell parsing this repo refuses, so `internal/hook/powershell.go` reads only the commands where no parsing is needed.
 Its alphabet is ASCII letters, digits and `._-/\:`, with spaces, tabs, `;`, newlines and `|` between words.
-Inside it PowerShell has no quote, escape or expansion state, every word is a bare string or a `-Parameter`, and splitting on whitespace is the tokenizer PowerShell itself would be; anything outside it is a coverage record and opens nothing.
+Inside it PowerShell has no quote, escape or expansion state, every word is a bare string, a number or a `-Parameter`, and splitting on whitespace is the tokenizer PowerShell itself would be; anything outside it is a coverage record and opens nothing.
 Non-ASCII is outside it on purpose, because PowerShell reads the Unicode dashes and quotes as its own.
 
 Within that alphabet a stage is read only when its command is in one of three tables:
@@ -1439,6 +1439,10 @@ Within that alphabet a stage is read only when its command is in one of three ta
 Taking every non-parameter word as a file over-reads rather than under-reads: a pattern or a count that names no file opens nothing, and telling a parameter's value from a path means knowing each cmdlet's parameters under the prefix abbreviation PowerShell allows.
 Any other command records, which is stricter than `Bash`, where a command with no row contributes no operands: PowerShell names resolve through aliases and functions at run time, and dozens of cmdlets emit what a `-Path` names.
 Past such a command a relative word records too, since it may have changed directory, and a reader that is not the first stage records because it also reads what the stage before hands it.
+A number-shaped word is a file name like any other.
+PowerShell's documentation says argument mode converts a word that parses as a number, and driven on `windows-latest` under PowerShell 7 and 5.1 it does not: `Get-Content 0x10`, `1kb`, `007`, `1e3` and `.5` each answered `Cannot find path` naming the literal word, beside a file named for the converted value that held a key, and `check-hook-harness.py` asserts that on every run.
+A reader given `-Stream`, under any abbreviation, records and opens nothing, because by PowerShell's documentation it reads an NTFS alternate data stream rather than the file.
+That one is not driven: the harness call was refused by Claude Code's auto-mode check before it ran, and the arm says so.
 A gap does not hide a finding beside it, as on every other surface.
 
 A read of a guarded path is refused when the reader is the last stage, and `Get-ChildItem env:` is refused when nothing follows it; both reasons name a PowerShell remedy rather than the Bash one.

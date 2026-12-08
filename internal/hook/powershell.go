@@ -24,8 +24,10 @@ import (
 // such a parser fails silently, so the reading below accepts only the commands
 // in which PowerShell has no quote or expansion state to track: ASCII letters,
 // digits and `._-/\:`, separated by spaces, tabs, `;`, newlines and `|`. In
-// that alphabet every word is a bare string or a `-Parameter`, so splitting on
-// whitespace is the tokenizer PowerShell itself would be. A quote, `$`, a
+// that alphabet every word is a `-Parameter` or reaches the cmdlet as its own
+// text -- a number-shaped word included, which check-hook-harness.py asserts --
+// so splitting on whitespace is the tokenizer PowerShell itself would be. A
+// quote, `$`, a
 // backtick, a bracket, a brace, `&`, `>`, `#`, `,`, `*` and every non-ASCII
 // character -- PowerShell reads Unicode dashes and quotes as its own -- put the
 // whole call back on the record, unread.
@@ -71,6 +73,18 @@ var (
 	powershellDrive = regexp.MustCompile(`^[A-Za-z]:[\\/][^:]*$`)
 	powershellEnv   = regexp.MustCompile(`(?i)^env:[\\/]?$`)
 )
+
+// readsStream reports a -Stream parameter, under any abbreviation, which makes
+// Get-Content read an NTFS alternate data stream rather than the file.
+func readsStream(words []string) bool {
+	for _, word := range words {
+		name, _, _ := strings.Cut(word, ":")
+		if len(name) > 1 && name[0] == '-' && strings.HasPrefix("stream", strings.ToLower(name[1:])) {
+			return true
+		}
+	}
+	return false
+}
 
 // powershellTargets is the command string, and the files the readers in it are
 // pointed at when it is plain enough to tell.
@@ -146,6 +160,11 @@ func powershellTargets(command, cwd string, heard *reach) ([]target, error) {
 				// before names, and no word here says which.
 				note(fmt.Errorf("in the %q here, the command also reads what the "+
 					"stage before it hands on, which is not read here", head))
+			}
+			if readsStream(words[1:]) {
+				note(fmt.Errorf("in the %q here, -Stream reads an alternate data "+
+					"stream rather than the file, which is not read here", head))
+				continue
 			}
 			operands := powershellOperands(words[1:], note)
 			if len(operands) == 0 && i == 0 {

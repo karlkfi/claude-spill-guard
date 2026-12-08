@@ -28,6 +28,8 @@ func TestAKeyInAPowerShellCommandBlocks(t *testing.T) {
 // beside it. Before this every one of them deferred with the key unread.
 func TestAPowerShellReaderOverAPlantedFileBlocks(t *testing.T) {
 	dir, name := planted(t)
+	writeFile(t, dir, "16", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	writeFile(t, dir, "2024-notes.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
 	for _, command := range []string{
 		"Get-Content " + name,
 		"GET-CONTENT " + name,
@@ -44,6 +46,9 @@ func TestAPowerShellReaderOverAPlantedFileBlocks(t *testing.T) {
 		"Get-Content " + filepath.Join(dir, name),
 		"Write-Output hi; Get-Content " + name,
 		"Write-Output hi\nGet-Content " + name,
+		// A number-shaped word names the file it spells.
+		"Get-Content 16",
+		"Get-Content 2024-notes.txt",
 		// A gap elsewhere in the call does not hide the finding beside it.
 		"Get-Content " + name + "; git status",
 	} {
@@ -117,6 +122,11 @@ func TestAPowerShellCallThisCannotReadDefersAndIsRecorded(t *testing.T) {
 		"Get-Content sub",
 		"Get-Content",
 		"Get-ChildItem variable:",
+		// An alternate data stream, not the file: the key in the file is not
+		// what this sends, so it is not read either.
+		"Get-Content " + name + " -Stream x",
+		"Get-Content notes.txt -St x",
+		"gc notes.txt -STREAM:x",
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, powershellCall(t, command, dir))
