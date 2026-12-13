@@ -149,7 +149,13 @@ func TestTheExemptReadersKeepDeferring(t *testing.T) {
 		{`cat "$F" > /dev/null`, `cat "$F" 2> /dev/null`},
 		{`cat "$F" | sort > out.txt`, `cat "$F" | sort`},
 		{`cat "$F" | sort | uniq > /dev/null`, `cat "$F" | sort | uniq >&2`},
-		{`cat "$F" | sort -u > out.txt; echo ok`, `cat "$F" | tee /dev/stderr | sort > out.txt`},
+		{`cat "$F" | sort > /dev/null; echo ok`, `cat "$F" | tee /dev/stderr | sort > out.txt`},
+		{`cat "$F" | sort > out.txt`, `cat "$F" | sort > out.txt; cat out.txt`},
+		{`cat "$F" | sort > out.txt`, `cat "$F" | sort > out.txt && cat out.txt`},
+		{`cat "$F" | sort > out.txt`, `cat "$F" | sort > out.txt; echo ok`},
+		{`cat "$F" > out.txt`, `cat "$F" > out.txt; cat out.txt`},
+		{`cat "$F" > /dev/null; echo ok`, `echo $(cat "$F" > out.txt); cat out.txt`},
+		{`cat "$F" > /dev/null`, "cat <<EOF\n$(cat \"$F\" > out.txt)\nEOF\ncat out.txt"},
 		{`grep x "$F" | sort > out.txt`, `{ grep x "$F"; } | sort > out.txt`},
 	} {
 		t.Run(tc.exempt, func(t *testing.T) {

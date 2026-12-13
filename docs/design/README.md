@@ -1909,7 +1909,8 @@ Of 252 real records, 93 sent the reader's output to the model with no filter aft
 | `cat "$F" >&2 \| spill-guard filter` | denied with no rewrite: the reader's stdout never reaches the filter |
 | `wc "$F"`, `cmp "$F" b`, `diff -q "$F" b`, `grep -l pat "$F"` | defer: no file content crosses, so the filter would scan nothing |
 | `tail -f "$F"` | defers: the filter writes only when its input closes, and a follow never closes it |
-| `cat "$F" > out.txt`, `cat "$F" \| sort > out.txt` | defers: nothing reaches the model |
+| `cat "$F" > out.txt`, `cat "$F" \| sort > out.txt`, `cat "$F" \| sort > /dev/null; echo ok` | defers: nothing reaches the model |
+| `cat "$F" \| sort > out.txt; cat out.txt`, `cat "$F" > out.txt && cat out.txt` | denied: the later `cat` is resolved before the file exists, so it is never scanned, and any command after the pipeline counts as one that may read it |
 | `cat "$F" \| tee /dev/stderr \| sort > out.txt`, `{ cat "$F"; } \| sort > out.txt` | denied: a copy reaches stderr, and a grouped reader is not followed to the last stage |
 | `x=$(cat "$F")` | denied: the value can be printed later, and whether it is is not read here (Q301) |
 

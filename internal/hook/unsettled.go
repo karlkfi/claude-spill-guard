@@ -126,10 +126,10 @@ func hasFlag(tokens []string, want, valued string, long ...string) bool {
 }
 
 // pipedToFile reports whether the pipeline segment i feeds ends in a command
-// whose stdout lands in a file, with no stage copying around it on the way, as
-// `cat "$F" | sort > out.txt` does. A reader inside a group or a subshell is not
-// read here, and stays refused.
-func pipedToFile(segments []bash.Segment, i int) bool {
+// whose stdout lands in a file nothing reads back, with no stage copying around
+// it on the way, as `cat "$F" | sort > out.txt` does. A reader inside a group or
+// a subshell is not read here, and stays refused.
+func pipedToFile(segments []bash.Segment, i int, top bool) bool {
 	end, outer := enclosing(segments, i)
 	if outer != nil || segments[i].StdoutAway {
 		return false
@@ -139,8 +139,28 @@ func pipedToFile(segments []bash.Segment, i int) bool {
 		return false
 	}
 	final := finalCommand(view, last)
-	return toFile(view[final]) && !copiedAround(view, 0, final, "", true, true) &&
+	return toFile(view[final]) && notReadBack(view[final], segments, i, top) &&
+		!copiedAround(view, 0, final, "", true, true) &&
 		!bodiesAround(view, 0, len(view)-1, false)
+}
+
+// notReadBack reports whether the file s writes cannot be read back by the same call:
+// /dev/null, or any file when nothing runs after the pipeline segment i is in.
+// A later `cat out.txt` is resolved before the file exists, so it is never
+// scanned, and the string around a substitution body is not in segments.
+func notReadBack(s bash.Segment, segments []bash.Segment, i int, top bool) bool {
+	if path.Clean(filepath.ToSlash(s.StdoutFile)) == "/dev/null" {
+		return true
+	}
+	if !top {
+		return false
+	}
+	for _, later := range segments[i+1:] {
+		if later.Pipe != segments[i].Pipe {
+			return false
+		}
+	}
+	return true
 }
 
 // toFile reports whether a segment's stdout lands in a file rather than in the

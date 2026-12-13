@@ -438,7 +438,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			unsettled := func(err error) {
 				switch {
 				case filtered:
-				case isGrep && quiet, printsNoContent(tokens), follows(tokens), toFile(segment), pipedToFile(segments, i):
+				case isGrep && quiet, printsNoContent(tokens), follows(tokens),
+					toFile(segment) && notReadBack(segment, segments, i, cur.depth == 0),
+					pipedToFile(segments, i, cur.depth == 0):
 					note(err)
 				case unsettledReader == nil:
 					rewrite := ""
