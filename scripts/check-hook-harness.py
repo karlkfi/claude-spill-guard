@@ -304,7 +304,9 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
             claude, plugin, cwd,
             {"name": "Bash", "input": {"command": "cat plant*.txt", "description": "read"}},
             env_extra=real))
-        must_refuse_nul("Bash", f'cat "$X" {key} \x00')
+        # wc, not cat: an unsettled cat is refused toward the filter and
+        # leaves no record for records_when_handed to find.
+        must_refuse_nul("Bash", f'wc -l "$X" {key} \x00')
     if has_ps:
         must_refuse_nul("PowerShell", f"Write-Output {key} \x00")
         must_block("a PowerShell command carrying the key", drive(
