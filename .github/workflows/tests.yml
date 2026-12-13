@@ -1487,7 +1487,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           if ! command -v zsh > /dev/null; then
-            sudo apt-get update -qq
+            # One unreachable source fails the whole update, and zsh comes
+            # from Ubuntu's own archive, so the install is what decides.
+            sudo apt-get update -qq || echo "::warning::apt-get update failed; installing zsh from the lists it did refresh"
             sudo apt-get install -y -qq zsh
           fi
           cp testdata/launcher/hooks-zsh-parse-error.json hooks/hooks.json
