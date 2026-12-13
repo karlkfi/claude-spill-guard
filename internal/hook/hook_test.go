@@ -117,6 +117,13 @@ func reasonOf(t *testing.T, stdout string) string {
 	return ""
 }
 
+// rendered is a path as a reason prints it: Go-quoted, so each `\` of a Windows
+// path is doubled.
+func rendered(path string) string {
+	q := strconv.Quote(path)
+	return q[1 : len(q)-1]
+}
+
 func TestACleanCallIsAllowedSilently(t *testing.T) {
 	code, stdout, stderr := drive(t,
 		`{"hook_event_name":"UserPromptSubmit","prompt":"what does this repo do?"}`)
@@ -193,7 +200,7 @@ func TestReadIsScannedByOpeningTheFile(t *testing.T) {
 	if !strings.Contains(reason, "aws-access-key-id") {
 		t.Errorf("reason does not name the rule: %q", reason)
 	}
-	if !strings.Contains(reason, path) {
+	if !strings.Contains(reason, rendered(path)) {
 		t.Errorf("reason does not name the file: %q", reason)
 	}
 }
@@ -461,7 +468,7 @@ func TestAnUnreadBufferIsRecordedByTheReasonItWentUnread(t *testing.T) {
 		if !strings.Contains(reason, string(scan.SkippedUTF32)) {
 			t.Errorf("the record does not say why the buffer went unread: %q", reason)
 		}
-		if !strings.Contains(reason, path) {
+		if !strings.Contains(reason, rendered(path)) {
 			t.Errorf("the record does not name the file that went unread: %q", reason)
 		}
 		if strings.Contains(reason, "rule match") {
@@ -504,7 +511,7 @@ func TestAnUnreadBufferIsRecordedByTheReasonItWentUnread(t *testing.T) {
 		if !strings.Contains(message, string(scan.SkippedBinary)) {
 			t.Errorf("the notice does not say why the buffer went unread: %q", message)
 		}
-		if !strings.Contains(message, skipped) {
+		if !strings.Contains(message, rendered(skipped)) {
 			t.Errorf("the notice does not name the file that went unread: %q", message)
 		}
 		if !strings.HasPrefix(message, "spill-guard: ") {
@@ -690,16 +697,19 @@ func TestARecordedSkipAndAnAllowedOneGoToDifferentChannels(t *testing.T) {
 	}
 
 	payload := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":` +
-		strconv.Quote("cat "+declared+" "+image) + `}}`
+		strconv.Quote("cat "+filepath.ToSlash(declared)+" "+filepath.ToSlash(image)) + `}}`
 	code, stdout, stderr := drive(t, payload)
 	record := deferred(t, code, stdout, stderr)
 	if !strings.Contains(record, string(scan.SkippedUTF32)) {
 		t.Errorf("the coverage record does not name the reason that produced it: %q", record)
 	}
+	if !strings.Contains(record, rendered(declared)) {
+		t.Errorf("the coverage record does not name the buffer it is for: %q", record)
+	}
 	// The allowed buffer is not in the coverage record, which is unread()'s
 	// list. Naming a skip that is not a coverage gap there would make the
 	// record useless for the thing it is swept for.
-	if strings.Contains(record, image) {
+	if strings.Contains(record, rendered(image)) {
 		t.Errorf("the coverage record names a buffer that is not a gap: %q", record)
 	}
 	// And the allowed one still reaches the person, on the channel it always
@@ -712,7 +722,7 @@ func TestARecordedSkipAndAnAllowedOneGoToDifferentChannels(t *testing.T) {
 	if !ok {
 		t.Fatalf("stdout carries no systemMessage: %q", stdout)
 	}
-	if !strings.Contains(msg, image) {
+	if !strings.Contains(msg, rendered(image)) {
 		t.Errorf("the notice does not name the buffer nothing read: %q", msg)
 	}
 }
@@ -757,7 +767,7 @@ func TestABinaryPromptTargetIsMatchedWhereAReadOfItIsNot(t *testing.T) {
 		if !strings.Contains(reason, "aws-access-key-id") {
 			t.Errorf("the block does not name the rule that fired: %q", reason)
 		}
-		if !strings.Contains(reason, planted) {
+		if !strings.Contains(reason, rendered(planted)) {
 			t.Errorf("the block does not name the file it read: %q", reason)
 		}
 	})

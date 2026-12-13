@@ -316,7 +316,7 @@ func TestARecursiveGlobIsNotAllowedUnderAShellThatRecursesIt(t *testing.T) {
 		if !strings.Contains(reason, "recurses") {
 			t.Errorf("coverage reason = %q, want it to say the shell recurses `**`", reason)
 		}
-		if !strings.Contains(reason, zsh) {
+		if !strings.Contains(reason, rendered(zsh)) {
 			t.Errorf("coverage reason = %q, want it to name %q", reason, zsh)
 		}
 	})
@@ -330,7 +330,7 @@ func TestAGlobZshExpandsAsBashDoesIsScanned(t *testing.T) {
 	for _, command := range []string{
 		"cat *.env",
 		"grep -n AWS *.env",
-		"cat " + filepath.Join(dir, "*.env"),
+		"cat " + filepath.ToSlash(filepath.Join(dir, "*.env")),
 		"cat ?eploy.env",
 		"cat deplo[xy].env",
 		"cat " + name,
@@ -528,6 +528,11 @@ func TestAShapeOnlyZshReadsDefers(t *testing.T) {
 		"cat a.txt # see f(x) and =ls",
 	} {
 		t.Run("control: "+command, func(t *testing.T) {
+			if runtime.GOOS == "windows" && command == "cat 'k<1-1>.env'" {
+				// Windows refuses `<` in a name and this records the refusal as a
+				// gap; Git Bash maps it to a private-use codepoint instead.
+				t.Skip("a name with `<` is a coverage record on Windows, not an absent file")
+			}
 			shellNamed(t, "zsh")
 			if code, stdout, stderr := drive(t, bashCall(t, command, dir)); code != 0 || stdout != "" || stderr != "" {
 				t.Errorf("exit %d, stdout %q, stderr %q, want a silent allow", code, stdout, stderr)

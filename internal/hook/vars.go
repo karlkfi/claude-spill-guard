@@ -3,6 +3,7 @@ package hook
 import (
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -23,11 +24,11 @@ import (
 // name bash treats specially -- each POISONS the name, which only ever restores
 // the unresolved operand. Nothing here guesses.
 //
-// What is not ported, and why, is at each site: the Windows drive-prefix
-// exemption (Q79's class). The stable subset upstream's recursion starts from,
-// and the loop bindings that subset seeds, are reached here by a different
-// route rather than left out -- a snapshot of this walk's own map at the
-// position the body was written, which `clone` takes and substStates records.
+// What is not ported, and why, is at each site. The stable subset upstream's
+// recursion starts from, and the loop bindings that subset seeds, are reached
+// here by a different route rather than left out -- a snapshot of this walk's
+// own map at the position the body was written, which `clone` takes and
+// substStates records.
 
 // varUseRE is a plain `$NAME` or `${NAME}`. A parameter-expansion operator
 // (`${f:-x}`, `${f%.*}`) deliberately does not match, so its `$` stays and the
@@ -437,8 +438,10 @@ func isAssignment(tok string, quotedFrom int) bool {
 // allowGlob keeps `*?[` instead of rejecting them; only literalLoopItem passes
 // it, and only it carries the argument for why a pattern is safe to keep.
 //
-// Upstream exempts a Windows drive prefix from the `:` rule. Not here: nothing
-// in this resolver reads a drive path, and Q79 is where that divergence lives.
+// On Windows a leading drive prefix, `C:/` or `C:\`, is exempt from the `:`
+// rule, as upstream's is; a second `:` anywhere still refuses the value. The
+// separator has to follow the colon, because bash tilde-expands after a `:` in
+// an assignment and `C:~/x` is not the literal it shows.
 func literalAssignmentValue(raw string, allowGlob bool) (string, bool) {
 	if raw == "" {
 		return "", false
@@ -453,11 +456,17 @@ func literalAssignmentValue(raw string, allowGlob bool) (string, bool) {
 	if allowGlob {
 		impure = impureItemChars
 	}
-	if strings.ContainsAny(raw, impure) {
+	rest := raw
+	if runtime.GOOS == "windows" && drivePrefixRE.MatchString(raw) {
+		rest = raw[2:]
+	}
+	if strings.ContainsAny(rest, impure) {
 		return "", false
 	}
 	return raw, true
 }
+
+var drivePrefixRE = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 
 // literalFields is the fields an unquoted `$NAME` splits into, for a value
 // literalAssignmentValue refused only for its default-IFS whitespace, or false.

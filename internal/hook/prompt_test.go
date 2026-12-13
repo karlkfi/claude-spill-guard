@@ -64,6 +64,9 @@ type oracleCase struct {
 // which is the argument against a threshold made by the fixture itself. This
 // compares identities instead.
 func TestThePromptResolverAgreesWithTheHarnessOracle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the census is of the harness on macOS, and Windows strips the dots of its `...` entry, so that name opens the directory above")
+	}
 	census := loadOracle(t)
 	cases := census.Cases
 	root, home := oracleTree(t, census.Tree)
@@ -146,6 +149,7 @@ func TestAPromptNamingAFileThisCannotIdentifyDefers(t *testing.T) {
 func TestOnlyTheHomePrefixTheHarnessExpandsIsExpanded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir's on Windows, and Node's
 	cwd := t.TempDir()
 	for _, tc := range []struct{ candidate, want string }{
 		{"~/deploy.env", filepath.Join(home, "deploy.env")},
@@ -198,7 +202,7 @@ func TestASplicedFileIsScannedByOpeningIt(t *testing.T) {
 	if !strings.Contains(reason, "aws-access-key-id") {
 		t.Errorf("reason does not name the rule: %q", reason)
 	}
-	if !strings.Contains(reason, path) {
+	if !strings.Contains(reason, rendered(path)) {
 		t.Errorf("reason does not name the file: %q", reason)
 	}
 	if strings.Contains(stdout, secret) || strings.Contains(stderr, secret) {

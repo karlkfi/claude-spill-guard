@@ -660,6 +660,7 @@ func TestASpentBudgetIsNotRacedByTheScan(t *testing.T) {
 // assertion is that the budget changed nothing rather than that something
 // blocked.
 func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
+	bashShell(t)
 	dir, name := dotenv(t)
 	plant(t, dir, "sub/a.go", "package a\n")
 	ended, cancel := context.WithCancel(context.Background())
@@ -861,6 +862,7 @@ func cutAt(t *testing.T, label string, nth int, payload string) (code int, stdou
 // clean arm is the control: the same cut over nothing a rule matches still
 // defers with the record it always wrote.
 func TestAWalkTheDeadlineCutsHasWhatItCollectedScanned(t *testing.T) {
+	bashShell(t)
 	dir, name := dotenv(t)
 	writeFile(t, dir, "key.log", "AWS_ACCESS_KEY_ID="+secret+"\n")
 	writeFile(t, dir, "clean.log", "nothing to find\n")

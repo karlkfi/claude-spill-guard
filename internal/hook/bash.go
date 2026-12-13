@@ -1279,6 +1279,10 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 			"which this cannot map to a Windows path, so which file it names is " +
 			"not settled here")
 	}
+	if operand == os.DevNull {
+		// `NUL` on Windows, which is not absolute but needs no directory.
+		return operand, nil
+	}
 	if filepath.IsAbs(operand) {
 		return physical(operand), nil
 	}

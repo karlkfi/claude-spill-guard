@@ -3563,19 +3563,23 @@ jobs:
         if: runner.os != 'Windows'
         run: make test
 
-      # Only the tests that compile on Windows alone, which no other leg can
-      # run. `go test -run` exits 0 when it matches nothing, so the PASS line
-      # is what says one ran.
-      - name: The TestOnWindows tests only, not the whole suite
+      # The whole module, with `go test` rather than `make test`. The
+      # TestOnWindows tests compile on Windows alone, so their PASS lines are
+      # what says this leg ran them rather than a build that left them out.
+      - name: go test, the whole module
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > windows.log 2>&1 && rc=0 || rc=$?
-          cat windows.log
+          go test -count=1 -v ./... > windows.log 2>&1 && rc=0 || rc=$?
           if [ "$rc" -ne 0 ]; then
+            cat windows.log
             exit "$rc"
           fi
-          for name in AnExistingBashIsTheToolShell AGlobUnderAGitBashPathIsRecorded; do
+          grep -E '^(ok|FAIL|---) ' windows.log
+          for name in AnExistingBashIsTheToolShell AGlobUnderAGitBashPathIsRecorded \
+              AGitBashDriveSpellingIsTheFileItNames APathRootedOutsideADriveIsRefusedTowardTheFilter \
+              DevNullIsTheDeviceItIsOnUnix ATildeIsHOMEWhereItDiffersFromUSERPROFILE \
+              ACopyAroundTheFilterFromTheGitBashRootIsRefused; do
             if ! grep -q "^--- PASS: TestOnWindows$name " windows.log; then
               echo "::error::go test passed without running TestOnWindows$name" >&2
               exit 1

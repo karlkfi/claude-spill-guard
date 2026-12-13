@@ -199,7 +199,7 @@ func TestABlockingVerdictCarriesTheNoticeToo(t *testing.T) {
 			t.Fatalf("the block carries no notice, so the unread buffer told "+
 				"nobody: %q", stdout)
 		}
-		if !strings.Contains(message, skipped) ||
+		if !strings.Contains(message, rendered(skipped)) ||
 			!strings.Contains(message, string(scan.SkippedBinary)) {
 			t.Errorf("the notice does not name the buffer and why: %q", message)
 		}
@@ -232,7 +232,7 @@ func TestABlockingVerdictCarriesTheNoticeToo(t *testing.T) {
 		if !strings.Contains(reason, "aws-access-key-id") {
 			t.Errorf("the reason does not name the rule that blocked: %q", reason)
 		}
-		if !strings.Contains(reason, skipped) {
+		if !strings.Contains(reason, rendered(skipped)) {
 			t.Errorf("the reason does not name the buffer nothing read: %q", reason)
 		}
 	})
@@ -250,7 +250,7 @@ func TestABlockingVerdictCarriesTheNoticeToo(t *testing.T) {
 		// this prompt is for: a human told what they are sending and not told
 		// what went unread is approving a coverage nobody has.
 		message, ok := decision(t, stdout)["systemMessage"].(string)
-		if !ok || !strings.Contains(message, skipped) {
+		if !ok || !strings.Contains(message, rendered(skipped)) {
 			t.Fatalf("the confirmation does not name the buffer nothing read: %q", stdout)
 		}
 	})

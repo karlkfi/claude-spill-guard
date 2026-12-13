@@ -387,7 +387,7 @@ func TestAStageThatCopiesAroundTheFilterDoesNotCount(t *testing.T) {
 	refused := []string{
 		// A device judged where the name lands, not how it is spelled.
 		"grep -rn foo . | tee //dev/stderr | spill-guard filter",
-		"cd / && grep -rn foo " + dir + " | tee dev/stderr | spill-guard filter",
+		"cd / && grep -rn foo " + filepath.ToSlash(dir) + " | tee dev/stderr | spill-guard filter",
 		"grep -rn foo . | gtee /dev/stderr | spill-guard filter",
 		"grep -rn foo . | dd of=/dev/stderr status=none | spill-guard filter",
 		"grep -rn foo . | env -C / tee dev/stderr | spill-guard filter",

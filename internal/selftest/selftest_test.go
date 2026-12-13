@@ -88,6 +88,7 @@ func TestSelftestPassesAndWritesNothingUnderARelativeTMPDIR(t *testing.T) {
 	}
 	t.Setenv("TMPDIR", "rel")
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("USERPROFILE", os.Getenv("HOME")) // os.UserHomeDir's on Windows
 	t.Setenv("XDG_STATE_HOME", "")
 	os.Unsetenv("XDG_STATE_HOME") //nolint:errcheck // t.Setenv restores it
 
