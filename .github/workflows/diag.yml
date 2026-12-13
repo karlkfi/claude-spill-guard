@@ -18,44 +18,41 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'
-      - name: before -- main's code with the new Windows tests
+      - name: extract the Windows step's script from PR 2's tests.yml, verbatim
         run: |
-          git fetch -q origin main claude/determined-banach-718c50
-          git checkout -q origin/main
+          git fetch -q origin claude/q299-windows-tests
+          git checkout -q origin/claude/q299-windows-tests
           git log --oneline -1
-          git show origin/claude/determined-banach-718c50:internal/hook/gitbash_windows_test.go > internal/hook/gitbash_windows_test.go
-          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > before.log 2>&1 && rc=0 || rc=$?
-          echo "before: go test exit $rc"
-          grep -E '^(=== RUN|--- (PASS|FAIL)|    --- (PASS|FAIL)|FAIL|ok)' before.log
-          git checkout -q -- . && git clean -qfd internal/hook
-      - name: after -- the fix branch
-        run: |
-          git checkout -q origin/claude/determined-banach-718c50
-          git log --oneline -1
-          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > after.log 2>&1 && rc=0 || rc=$?
-          echo "after: go test exit $rc"
-          grep -E '^(--- (PASS|FAIL)|    --- (PASS|FAIL)|FAIL|ok)' after.log
-      - name: after -- whole package count on the fix branch
-        run: |
-          export SHELL="$(cygpath -w "$(command -v bash)")"
-          go test -count=1 -json ./... > all.json 2> all.stderr && rc=0 || rc=$?
-          echo "go test exit: $rc"
           python3 - <<'PY'
-          import json, collections
-          fails = collections.defaultdict(list); passes = collections.Counter()
-          for line in open("all.json", encoding="utf-8"):
-              try: e = json.loads(line)
-              except Exception: continue
-              if e.get("Action") == "fail": fails[e.get("Package")].append(e.get("Test"))
-              if e.get("Action") == "pass" and e.get("Test"): passes[e.get("Package")] += 1
-          for p in sorted(set(fails) | set(passes)):
-              print(f"{p}: fail={sum(1 for t in fails[p] if t)} pass={passes[p]}")
+          lines = open(".github/workflows/tests.yml", encoding="utf-8").read().split("\n")
+          i = lines.index("      - name: go test, the whole module")
+          while lines[i].strip() != "run: |":
+              i += 1
+          body = []
+          for l in lines[i + 1:]:
+              if l.strip() and not l.startswith("          "):
+                  break
+              body.append(l[10:])
+          open("../step.sh", "w").write("\n".join(body).rstrip() + "\n")
           PY
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: always()
-        with:
-          name: q299-diag
-          path: |
-            before.log
-            after.log
-            all.json
+          cat ../step.sh
+      - name: the step as written, on PR 2's tree
+        run: |
+          bash -e -o pipefail ../step.sh > ../clean.log 2>&1 && rc=0 || rc=$?
+          echo "clean: step exit $rc"
+          grep -c '^--- PASS' windows.log; grep -c '^--- SKIP' windows.log; grep -E '^(ok|FAIL) ' windows.log
+          grep -E '^--- (PASS|SKIP): TestOnWindows' windows.log
+          echo "skips:"; grep -E '^\s*--- SKIP' windows.log
+      - name: the step with a planted failure in a package other than hook
+        run: |
+          printf 'package scan\n\nimport "testing"\n\nfunc TestPlantedFailure(t *testing.T) { t.Fatal("planted") }\n' > internal/scan/zz_planted_test.go
+          bash -e -o pipefail ../step.sh > ../planted.log 2>&1 && rc=0 || rc=$?
+          echo "planted: step exit $rc"
+          grep -E 'planted|^FAIL' ../planted.log | head
+          rm internal/scan/zz_planted_test.go
+      - name: the step with a TestOnWindows test renamed away
+        run: |
+          sed -i 's/func TestOnWindowsDevNullIsTheDeviceItIsOnUnix/func TestRenamedDevNull/' internal/hook/gitbash_windows_test.go
+          bash -e -o pipefail ../step.sh > ../renamed.log 2>&1 && rc=0 || rc=$?
+          echo "renamed: step exit $rc"
+          tail -3 ../renamed.log
