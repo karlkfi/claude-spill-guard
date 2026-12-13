@@ -285,13 +285,31 @@ func TestThePowerShellOverrideIsInertOnACallThatDefers(t *testing.T) {
 	allowed(t, powershellCall(t, "$env:SPILL_GUARD_OVERRIDE='checked by hand'; Get-Content notes.txt", dir))
 }
 
-// The assignment outlives the call in the tool's shell. That is harmless only
-// because the hook never reads the environment, which this pins.
+// The assignment may outlive the call in the tool's shell. That is harmless
+// only because the hook never reads the environment, which this pins.
 func TestThePowerShellOverrideIsNotReadFromTheEnvironment(t *testing.T) {
 	dir, name := planted(t)
 	t.Setenv(overrideVar, "set by an earlier call")
 	_, stdout, _ := drive(t, powershellCall(t, "Get-Content "+name, dir))
 	if got := verdictOf(t, stdout); got != "deny" {
 		t.Errorf("permissionDecision = %q, want deny", got)
+	}
+}
+
+// PowerShell ends a single-quoted string on U+2018 to U+201B as well as `'`,
+// so a reason holding one would carry the statements after it out of reach
+// of the strip. Each of these defers unread, as it does with no hatch at all.
+func TestACurlyQuoteInTheReasonDoesNotHideARead(t *testing.T) {
+	dir, name := planted(t)
+	for _, tc := range []struct{ name, command string }{
+		{"U+2019 twice", "$env:SPILL_GUARD_OVERRIDE='a\u2019; Get-Content " + name + "; \u2019b';"},
+		{"U+2019 then a later statement", "$env:SPILL_GUARD_OVERRIDE='a\u2019; Get-Content " + name + "'; Write-Output ok"},
+		{"U+2018", "$env:SPILL_GUARD_OVERRIDE='a\u2018; Get-Content " + name + "; Write-Output \u2018b';"},
+		{"U+201A and U+201B", "$env:SPILL_GUARD_OVERRIDE='a\u201a; Get-Content " + name + "; \u201bb';"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := drive(t, powershellCall(t, tc.command, dir))
+			deferred(t, code, stdout, stderr)
+		})
 	}
 }

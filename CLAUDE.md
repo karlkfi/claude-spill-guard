@@ -97,7 +97,7 @@ The table is in `docs/design/README.md` under *The hook command has to parse und
 The `PowerShell` tool's command string is scanned, and so are the files `Get-Content` and `Select-String` name, but only in a command made of ASCII words and `._-/\:`, split by whitespace, `;` and `|`.
 That alphabet is the whole of the tokenizer: inside it PowerShell has no quote or expansion state, so splitting on whitespace is its own reading, and anything outside it — a quote, `$`, a bracket, a Unicode dash — is a coverage record rather than a parse.
 A command with no row in `internal/hook/powershell.go`'s tables records too, unlike on `Bash`, because PowerShell names resolve through aliases at run time and dozens of cmdlets emit what a `-Path` names.
-The override's statement is the one exception to the alphabet: only that exact single-quoted spelling arms, and it is stripped before the check, so the rest of the command is read as it would be alone.
+The override's statement is the one exception to the alphabet: only that exact single-quoted spelling, with a reason in printable ASCII, arms, and it is stripped before the check, so the rest of the command is read as it would be alone.
 Do not widen the alphabet by porting `internal/bash`'s quote handling: that is the hand-rolled parser this file forbids, and this machine has no `pwsh` to drive one against.
 
 The timeout is 60 seconds, matching branch-guard, and **expiry allows the call** — driven 2026-09-03 on 2.1.251, both events.

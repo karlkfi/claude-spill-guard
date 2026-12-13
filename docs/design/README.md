@@ -1453,10 +1453,13 @@ That one is not driven: the harness call was refused by Claude Code's auto-mode 
 A gap does not hide a finding beside it, as on every other surface.
 
 A read of a guarded path is refused when the reader is the last stage, and `Get-ChildItem env:` is refused when nothing follows it; both reasons name a PowerShell remedy rather than the Bash one.
-The override is `$env:SPILL_GUARD_OVERRIDE='<reason>';` as the first statement, single-quoted and ended by a semicolon; double quotes, a doubled quote in the reason, a newline in place of the semicolon, another casing and a later statement do not arm, so the block stands.
+The override is `$env:SPILL_GUARD_OVERRIDE='<reason>';` as the first statement, single-quoted, ended by a semicolon, with a reason in printable ASCII other than a single quote.
+Double quotes, a doubled quote in the reason, a newline in place of the semicolon, another casing and a later statement do not arm, and the call is read as if the statement were absent: its dollar sign puts it outside the alphabet, so a key in the command text blocks and a file it names defers unread with a record.
+The reason is held to ASCII because PowerShell's language specification also ends a single-quoted string on U+2018 to U+201B, which was not driven: a value class that let one through read `'a’; Get-Content key.txt; ’b';` as one reason, and the strip below then handed the reader nothing, so the file went unread with no verdict and no record.
 Driven on `windows-latest` under PowerShell 7 and 5.1 (run 49133973869), a command after that statement runs unchanged and sees the variable set.
 The statement is stripped before the alphabet check, so the files the rest of the command names are read as they would be without it.
-The variable outlives the call in the tool's shell, which is harmless only because `override.go` never reads the environment: a later call with no statement still blocks.
+Whether the variable outlives the call, in a tool that keeps one shell across calls, is unmeasured: that run set it within one call and drove nothing across two.
+Either way `override.go` never reads the environment, so a call with the variable set and no statement still blocks.
 What a record costs on such a machine is unmeasured: no coverage log from one has been read.
 An interactive session was not driven, only `claude -p`, and whether the server flag that turns this tool on beside Git Bash is on for any account cannot be read from here.
 

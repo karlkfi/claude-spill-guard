@@ -85,8 +85,13 @@ func override(call payload, event Event) (why string, present bool) {
 // powershellOverride is the one PowerShell spelling that arms: the first
 // statement, single-quoted, ended by a semicolon. Anything near it -- double
 // quotes, a doubled quote inside the value, a later statement -- does not
-// arm, so the block stands.
-var powershellOverride = regexp.MustCompile(`^\s*\$env:` + overrideVar + `\s*=\s*'([^']*)'\s*;`)
+// arm, and the call is read as if the hatch were absent.
+//
+// The reason is printable ASCII without `'`. PowerShell also ends a
+// single-quoted string on U+2018 to U+201B, so a value class wider than its
+// string would swallow the statements after one into the reason, and the
+// strip would hand powershellTargets none of them.
+var powershellOverride = regexp.MustCompile(`^\s*\$env:` + overrideVar + `\s*=\s*'([\x20-\x26\x28-\x7E]*)'\s*;`)
 
 // powershellHatch reports the reason a PowerShell command gives, and the
 // command after the statement giving it, which is what powershellTargets reads
