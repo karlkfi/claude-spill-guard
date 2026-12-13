@@ -1930,8 +1930,10 @@ func TestAnOperandFromALiteralAssignmentIsResolved(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, name) {
-				t.Errorf("reason = %q, want the file the variable names", reason)
+			// The rule and not the name: a refusal toward the filter quotes the
+			// command, so it names the file whether or not $SP resolved.
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
+				t.Errorf("reason = %q, want the finding in the file the variable names", reason)
 			}
 		})
 	}

@@ -438,6 +438,30 @@ func mapsEqual(a, b map[string]string) bool {
 	return true
 }
 
+// A drive prefix is a literal on Windows and only there: elsewhere bash still
+// assigns `C:/x` literally, but nothing here reads it as a path.
+func TestADrivePrefixIsALiteralOnWindows(t *testing.T) {
+	onWindows := runtime.GOOS == "windows"
+	for raw, want := range map[string]bool{
+		"C:/proj":     onWindows,
+		`d:\proj`:     onWindows,
+		"C:":          false,
+		"C:proj":      false,
+		"C:~/x":       false,
+		"C:/a:/b":     false,
+		"/a:/b":       false,
+		"CD:/proj":    false,
+		"C:/proj/$SP": false,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			got, ok := literalAssignmentValue(raw, false)
+			if ok != want || (ok && got != raw) {
+				t.Errorf("literalAssignmentValue(%q) = %q, %v; want %v", raw, got, ok, want)
+			}
+		})
+	}
+}
+
 // Upstream's unit cases for the loop functions, carried across beside the four
 // above. `for` is not a shell keyword to StripShKeywords -- upstream's list
 // omits it for the same reason -- so a header reaches these with its own first
