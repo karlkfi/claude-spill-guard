@@ -115,7 +115,8 @@ DECLARED = {
             "workflow because the body exists only in the event payload",
         "release-note-mutation-control":
             "requires a body with no block, an empty one and an unclosed one "
-            "to fail, and the template's `NONE` and a sentence to pass",
+            "to fail, and the template's `NONE` and a sentence to pass; and "
+            "a blockless body to pass from Dependabot and fail from anyone else",
     },
 }
 
