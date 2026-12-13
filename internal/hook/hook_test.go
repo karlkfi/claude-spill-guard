@@ -703,10 +703,13 @@ func TestARecordedSkipAndAnAllowedOneGoToDifferentChannels(t *testing.T) {
 	if !strings.Contains(record, string(scan.SkippedUTF32)) {
 		t.Errorf("the coverage record does not name the reason that produced it: %q", record)
 	}
+	if !strings.Contains(record, rendered(declared)) {
+		t.Errorf("the coverage record does not name the buffer it is for: %q", record)
+	}
 	// The allowed buffer is not in the coverage record, which is unread()'s
 	// list. Naming a skip that is not a coverage gap there would make the
 	// record useless for the thing it is swept for.
-	if strings.Contains(record, image) {
+	if strings.Contains(record, rendered(image)) {
 		t.Errorf("the coverage record names a buffer that is not a gap: %q", record)
 	}
 	// And the allowed one still reaches the person, on the channel it always
@@ -719,7 +722,7 @@ func TestARecordedSkipAndAnAllowedOneGoToDifferentChannels(t *testing.T) {
 	if !ok {
 		t.Fatalf("stdout carries no systemMessage: %q", stdout)
 	}
-	if !strings.Contains(msg, image) {
+	if !strings.Contains(msg, rendered(image)) {
 		t.Errorf("the notice does not name the buffer nothing read: %q", msg)
 	}
 }
