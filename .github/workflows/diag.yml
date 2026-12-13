@@ -43,6 +43,8 @@ jobs:
           grep -c '^--- PASS' windows.log; grep -c '^--- SKIP' windows.log; grep -E '^(ok|FAIL) ' windows.log
           grep -E '^--- (PASS|SKIP): TestOnWindows' windows.log
           echo "skips:"; grep -E '^\s*--- SKIP' windows.log
+          echo "fails:"; grep -E -- '--- FAIL|^FAIL' windows.log || true
+          grep -E -A12 -- '--- FAIL' windows.log | head -150 || true
       - name: the step with a planted failure in a package other than hook
         run: |
           printf 'package scan\n\nimport "testing"\n\nfunc TestPlantedFailure(t *testing.T) { t.Fatal("planted") }\n' > internal/scan/zz_planted_test.go
