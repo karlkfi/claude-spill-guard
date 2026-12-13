@@ -528,7 +528,7 @@ func TestAShapeOnlyZshReadsDefers(t *testing.T) {
 		"cat a.txt # see f(x) and =ls",
 	} {
 		t.Run("control: "+command, func(t *testing.T) {
-			if runtime.GOOS == "windows" && strings.Contains(command, "k<1-1>") {
+			if runtime.GOOS == "windows" && command == "cat 'k<1-1>.env'" {
 				// Windows refuses `<` in a name and this records the refusal as a
 				// gap; Git Bash maps it to a private-use codepoint instead.
 				t.Skip("a name with `<` is a coverage record on Windows, not an absent file")
