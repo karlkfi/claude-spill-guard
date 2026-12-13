@@ -156,6 +156,8 @@ func TestTheExemptReadersKeepDeferring(t *testing.T) {
 		{`cat "$F" > out.txt`, `cat "$F" > out.txt; cat out.txt`},
 		{`cat "$F" > /dev/null; echo ok`, `echo $(cat "$F" > out.txt); cat out.txt`},
 		{`cat "$F" > /dev/null`, "cat <<EOF\n$(cat \"$F\" > out.txt)\nEOF\ncat out.txt"},
+		{`cat "$F" > out.txt`, `(sleep 1; cat out.txt) & cat "$F" > out.txt`},
+		{`cat "$F" > out.txt`, `cat out.txt & cat "$F" > out.txt`},
 		{`grep x "$F" | sort > out.txt`, `{ grep x "$F"; } | sort > out.txt`},
 	} {
 		t.Run(tc.exempt, func(t *testing.T) {

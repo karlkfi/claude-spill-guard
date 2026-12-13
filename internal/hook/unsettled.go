@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/karlkfi/claude-spill-guard/internal/bash"
@@ -145,7 +146,9 @@ func pipedToFile(segments []bash.Segment, i int, top bool) bool {
 }
 
 // notReadBack reports whether the file s writes cannot be read back by the same call:
-// /dev/null, or any file when nothing runs after the pipeline segment i is in.
+// /dev/null, or any file when nothing runs after the pipeline segment i is in
+// and nothing before it may run in the background, where it can read it later.
+// A `( … ) &` leaves no segment Forked, so anything earlier in a shell counts.
 // A later `cat out.txt` is resolved before the file exists, so it is never
 // scanned, and the string around a substitution body is not in segments.
 func notReadBack(s bash.Segment, segments []bash.Segment, i int, top bool) bool {
@@ -160,7 +163,7 @@ func notReadBack(s bash.Segment, segments []bash.Segment, i int, top bool) bool 
 			return false
 		}
 	}
-	return true
+	return !slices.ContainsFunc(segments[:i], func(s bash.Segment) bool { return s.Forked || len(s.Shells) > 0 })
 }
 
 // toFile reports whether a segment's stdout lands in a file rather than in the
