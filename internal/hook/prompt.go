@@ -307,6 +307,7 @@ func resolveAt(candidate, cwd string) (string, error) {
 		}
 		return filepath.Join(home, strings.TrimPrefix(candidate, "~")), nil
 	}
+	candidate = harnessPath(candidate, cwd)
 	if filepath.IsAbs(candidate) {
 		return filepath.Clean(candidate), nil
 	}

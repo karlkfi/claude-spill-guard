@@ -914,6 +914,7 @@ func grepToolTargets(in grepToolInput, cwd string) ([]target, error) {
 		if home, err := os.UserHomeDir(); err == nil && (path == "~" || strings.HasPrefix(path, "~/")) {
 			path = filepath.Join(home, path[1:])
 		}
+		path = harnessPath(path, cwd)
 		if !filepath.IsAbs(path) {
 			if cwd == "" {
 				return targets, errors.New("the Grep call names a relative path and " +

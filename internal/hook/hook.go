@@ -660,21 +660,23 @@ func toolTargets(call payload, heard *reach) ([]target, error) {
 		// path, so a key in it blocks whether or not it opens.
 		asText := []target{text(filePathLabel, []byte(*in.FilePath))}
 		// Claude Code sends an absolute path -- driven 2026-08-27 against
-		// 2.1.238, where it resolved one the model had only named. A relative
-		// one would resolve against this process's directory rather than the
-		// tool's, so a miss here would be a hit there and the file would go
-		// unscanned.
-		if !filepath.IsAbs(*in.FilePath) {
+		// 2.1.238, where it resolved one the model had only named -- except
+		// on Windows for a path rooted without a drive, which it reads from
+		// the working directory's drive (Q305). A relative one would resolve
+		// against this process's directory rather than the tool's, so a miss
+		// here would be a hit there and the file would go unscanned.
+		path := harnessPath(*in.FilePath, call.CWD)
+		if !filepath.IsAbs(path) {
 			// The path is not named, for the reason bash.go's resolve does not
 			// name an operand. The design allows a reason to carry a path this
 			// binary resolved and attempted to open, and a relative file_path
 			// is neither. That `file_path` is a path by contract where an
 			// operand is a command-string token does not change that.
-			return asText, unresolved{*in.FilePath, errors.New("the Read call names " +
+			return asText, unresolved{path, errors.New("the Read call names " +
 				"a relative file_path, which this cannot resolve to the file the " +
 				"tool would open")}
 		}
-		info, err := os.Stat(*in.FilePath)
+		info, err := os.Stat(path)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				// A file that is not there sends nothing, so allowing the call
@@ -683,7 +685,7 @@ func toolTargets(call payload, heard *reach) ([]target, error) {
 				// failure is a file that exists and went unchecked.
 				return asText, nil
 			}
-			return asText, unresolved{*in.FilePath,
+			return asText, unresolved{path,
 				fmt.Errorf("reading the file this call would send: %w", osCause(err))}
 		}
 		// Only a regular file, for bash.go's reason: os.ReadFile on a fifo
@@ -703,12 +705,12 @@ func toolTargets(call payload, heard *reach) ([]target, error) {
 		// actually meets, and one reason for every mode would say less than
 		// the OS error this replaced.
 		if info.IsDir() {
-			return asText, unresolved{*in.FilePath, errors.New("the Read call names " +
+			return asText, unresolved{path, errors.New("the Read call names " +
 				"a directory, and this reads files rather than listing them, so " +
 				"what it would send was not read")}
 		}
 		if !info.Mode().IsRegular() {
-			return asText, unresolved{*in.FilePath, errors.New("the Read call names " +
+			return asText, unresolved{path, errors.New("the Read call names " +
 				"something that is neither a file nor a directory, so what it " +
 				"would send cannot be read here")}
 		}
@@ -717,11 +719,11 @@ func toolTargets(call payload, heard *reach) ([]target, error) {
 		// bash.go does -- a Read call sends the file to the model and nothing
 		// stands between the two -- so every member of the class is refused
 		// here.
-		if class := guardedClass(*in.FilePath); class != "" {
-			return asText, &pathRefusal{*in.FilePath, class}
+		if class := guardedClass(path); class != "" {
+			return asText, &pathRefusal{path, class}
 		}
-		return append(asText, file(*in.FilePath, info.Size(), func(err error) error {
-			return unresolved{*in.FilePath,
+		return append(asText, file(path, info.Size(), func(err error) error {
+			return unresolved{path,
 				fmt.Errorf("reading the file this call would send: %w", osCause(err))}
 		})), nil
 	case ToolBash:
