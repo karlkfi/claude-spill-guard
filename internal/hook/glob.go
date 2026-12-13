@@ -135,9 +135,9 @@ func expansion(operand, cwd string, cwdUnknown, globsAltered, qualified bool) (s
 	if err != nil || path == "" || !isGlob(operand) {
 		return path, false, err
 	}
-	// Windows only, as elsewhere a leading `/` is absolute. Git Bash reads
-	// `/c/proj` from its own root, resolve has joined it to cwd, and a walk
-	// there matches nothing and records nothing.
+	// Windows only, as elsewhere a leading `/` is absolute. resolve maps
+	// Git Bash's `/c/proj` to `C:/proj`, but whether this walk there matches
+	// what Git Bash's own glob would is undriven, so it stays on the record.
 	if strings.HasPrefix(operand, "/") && !filepath.IsAbs(operand) {
 		return "", false, errors.New("a file operand is a glob under a path only " +
 			"Git Bash can read, so which files it names is not settled here")

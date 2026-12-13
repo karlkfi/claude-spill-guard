@@ -1273,6 +1273,12 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 		return physical(home + operand[1:]), nil
 	}
 
+	operand, ok := gitBashPath(operand)
+	if !ok {
+		return "", errors.New("a file operand is rooted at Git Bash's own `/`, " +
+			"which this cannot map to a Windows path, so which file it names is " +
+			"not settled here")
+	}
 	if filepath.IsAbs(operand) {
 		return physical(operand), nil
 	}
@@ -1452,6 +1458,10 @@ func follow(kind, arg, dir string, unknown bool, segment bash.Segment, searched 
 	case segment.Conditional == "||", segment.CaseArm:
 		return dir, true
 	case kind == "arg":
+		arg, ok := gitBashPath(arg)
+		if !ok {
+			return dir, true
+		}
 		if !filepath.IsAbs(arg) {
 			if unknown || dir == "" || searched || os.Getenv("CDPATH") != "" ||
 				assigns(segment.Tokens, segment.QuotedFrom, "CDPATH") {
@@ -1522,7 +1532,10 @@ func chdirTo(d, dir string, unknown bool) (string, bool) {
 	if d == "" {
 		return dir, true
 	}
-	d = expandTilde(d)
+	d, ok := gitBashPath(expandTilde(d))
+	if !ok {
+		return dir, true
+	}
 	if !filepath.IsAbs(d) {
 		if unknown || dir == "" {
 			return dir, true
@@ -1541,7 +1554,7 @@ func chdirTo(d, dir string, unknown bool) (string, bool) {
 // `~` with no home to resolve against.
 func expandTilde(tok string) string {
 	if tok == "~" || strings.HasPrefix(tok, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
+		if home := bashHome(); home != "" {
 			return filepath.Join(home, tok[1:])
 		}
 	}
