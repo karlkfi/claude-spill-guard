@@ -9,6 +9,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -16,86 +18,44 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'
-      - name: Git Bash path facts
+      - name: before -- main's code with the new Windows tests
         run: |
-          set +e
-          d="$RUNNER_TEMP/q299b"; mkdir -p "$d/k/deep"; printf 'KEYFILE\n' > "$d/key.txt"; printf 'DEEPKEY\n' > "$d/k/key.txt"
-          posix="$(cygpath -u "$d")"; up="/$(echo "${posix:1:1}" | tr a-z A-Z)${posix:2}"
-          echo "posix=$posix upper=$up"
-          echo "--- mount table"; mount | head -20
-          echo "--- cygdrive prefix"; mount -p
-          echo "--- lowercase drive"; cat "$posix/key.txt"; echo "rc=$?"
-          echo "--- uppercase drive"; cat "$up/key.txt"; echo "rc=$?"
-          echo "--- bare drive dir"; ls -d "/${posix:1:1}"; echo "rc=$?"
-          echo "--- /tmp and /dev/stderr"; ls -d /tmp; cygpath -w /tmp; ls -l /dev/stderr; echo "rc=$?"
-          echo "--- a two-letter root"; ls -d /da; echo "rc=$?"
-          echo "--- HOME vs USERPROFILE"; echo "HOME=$HOME USERPROFILE=$USERPROFILE"
-          HOME="$posix" bash -c 'echo "tilde with HOME=posix: ~"; cat ~/key.txt'
-          echo "--- links"
-          cd "$d"
-          MSYS=winsymlinks:nativestrict ln -s k/deep Z; echo "ln Z rc=$?"
-          MSYS=winsymlinks:nativestrict ln -s nowhere D; echo "ln D rc=$?"
-          MSYS=winsymlinks:nativestrict ln -s LOOP LOOP; echo "ln LOOP rc=$?"
-          ls -la
-          cmd //c dir
-          echo "--- cat Z/../key.txt (POSIX: k/key.txt=DEEPKEY)"; cat Z/../key.txt; echo "rc=$?"
-          echo "--- cat D/../key.txt (POSIX: nothing)"; cat D/../key.txt; echo "rc=$?"
-          echo "--- cat LOOP/../key.txt (POSIX: ELOOP)"; cat LOOP/../key.txt; echo "rc=$?"
-      - name: environment
+          git fetch -q origin main claude/determined-banach-718c50
+          git checkout -q origin/main
+          git log --oneline -1
+          git show origin/claude/determined-banach-718c50:internal/hook/gitbash_windows_test.go > internal/hook/gitbash_windows_test.go
+          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > before.log 2>&1 && rc=0 || rc=$?
+          echo "before: go test exit $rc"
+          grep -E '^(=== RUN|--- (PASS|FAIL)|    --- (PASS|FAIL)|FAIL|ok)' before.log
+          git checkout -q -- . && git clean -qfd internal/hook
+      - name: after -- the fix branch
         run: |
-          go version; bash --version | head -1
-          echo "SHELL=${SHELL-<unset>} CLAUDE_CODE_SHELL=${CLAUDE_CODE_SHELL-<unset>}"
-          command -v bash; cygpath -w "$(command -v bash)"; pwd; cygpath -w "$PWD"
-      - name: go test -json ./... with SHELL naming Git Bash
+          git checkout -q origin/claude/determined-banach-718c50
+          git log --oneline -1
+          go test -count=1 -v -run '^TestOnWindows' ./internal/hook > after.log 2>&1 && rc=0 || rc=$?
+          echo "after: go test exit $rc"
+          grep -E '^(--- (PASS|FAIL)|    --- (PASS|FAIL)|FAIL|ok)' after.log
+      - name: after -- whole package count on the fix branch
         run: |
           export SHELL="$(cygpath -w "$(command -v bash)")"
           go test -count=1 -json ./... > all.json 2> all.stderr && rc=0 || rc=$?
           echo "go test exit: $rc"
-          tail -20 all.stderr
           python3 - <<'PY'
           import json, collections
-          fails = collections.defaultdict(list); passes = collections.Counter(); outs = collections.defaultdict(list)
+          fails = collections.defaultdict(list); passes = collections.Counter()
           for line in open("all.json", encoding="utf-8"):
               try: e = json.loads(line)
               except Exception: continue
-              k = (e.get("Package"), e.get("Test"))
-              if e.get("Action") == "output" and e.get("Test"): outs[k].append(e["Output"])
               if e.get("Action") == "fail": fails[e.get("Package")].append(e.get("Test"))
               if e.get("Action") == "pass" and e.get("Test"): passes[e.get("Package")] += 1
           for p in sorted(set(fails) | set(passes)):
-              print(f"{p}: fail={sum(1 for t in fails[p] if t)} pass={passes[p]} pkgfail={None in fails[p]}")
-          with open("failures.txt", "w", encoding="utf-8") as f:
-              for p in sorted(fails):
-                  for t in fails[p]:
-                      if not t: continue
-                      f.write(f"=== {p} {t}\n"); f.write("".join(outs[(p, t)][-25:])); f.write("\n")
+              print(f"{p}: fail={sum(1 for t in fails[p] if t)} pass={passes[p]}")
           PY
-      - name: drive the /c/ spelling through the built hook
-        run: |
-          go build -o sg.exe ./cmd/spill-guard
-          export SHELL="$(cygpath -w "$(command -v bash)")"
-          export XDG_STATE_HOME="$RUNNER_TEMP/state"
-          d="$RUNNER_TEMP/q299"; mkdir -p "$d"
-          cp testdata/corpus/planted/github-token.sh "$d/probe.txt"
-          win="$(cygpath -m "$d")"; posix="$(cygpath -u "$d")"; wcwd="$(cygpath -w "$d")"
-          echo "win=$win posix=$posix wcwd=$wcwd"
-          drive() {
-            python3 -c 'import json,sys; print(json.dumps({"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"diag","cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$2" > payload.json
-            ./sg.exe hook < payload.json > out.txt 2> err.txt && rc=0 || rc=$?
-            echo "--- [$3] command: $1 | cwd: $2 | exit $rc"
-            echo "stdout: $(cat out.txt)"; echo "stderr: $(cat err.txt)"
-          }
-          drive "cat $win/probe.txt" "$wcwd" "control: C:/ forward-slash spelling"
-          drive "cat probe.txt" "$wcwd" "control: relative to a Windows cwd"
-          drive "cat $posix/probe.txt" "$wcwd" "open: Git Bash /d/ spelling"
-          drive "cat $posix/missing.txt" "$wcwd" "Git Bash spelling of a missing file"
-          drive "cd $posix && cat probe.txt" "$wcwd" "cd to the Git Bash spelling"
-          echo "bash reads $(bash -c "cat $posix/probe.txt" | wc -c) bytes through the /d/ spelling"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: q299-diag
           path: |
+            before.log
+            after.log
             all.json
-            all.stderr
-            failures.txt
