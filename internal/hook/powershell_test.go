@@ -26,6 +26,17 @@ func TestAKeyInAPowerShellCommandBlocks(t *testing.T) {
 
 // The arm check-hook-harness.py drives on windows-latest, and the spellings
 // beside it. Before this every one of them deferred with the key unread.
+// longPath is dir without 8.3 short names, whose `~` is outside the alphabet a
+// PowerShell command is read in. Windows' temporary directory carries one.
+func longPath(t *testing.T, dir string) string {
+	t.Helper()
+	long, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return long
+}
+
 func TestAPowerShellReaderOverAPlantedFileBlocks(t *testing.T) {
 	dir, name := planted(t)
 	writeFile(t, dir, "16", "AWS_ACCESS_KEY_ID="+secret+"\n")
@@ -43,7 +54,7 @@ func TestAPowerShellReaderOverAPlantedFileBlocks(t *testing.T) {
 		"Select-String AKIA " + name,
 		"sls -Pattern AKIA -Path " + name,
 		"Get-Content " + name + " | Select-Object -First 5",
-		"Get-Content " + filepath.Join(dir, name),
+		"Get-Content " + filepath.Join(longPath(t, dir), name),
 		"Write-Output hi; Get-Content " + name,
 		"Write-Output hi\nGet-Content " + name,
 		// A number-shaped word names the file it spells.

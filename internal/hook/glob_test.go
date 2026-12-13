@@ -3,6 +3,7 @@ package hook
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -45,7 +46,7 @@ func TestAGlobOperandIsExpandedToTheFilesBashWouldSend(t *testing.T) {
 		"cat [d]eploy.env",
 		"cat [!x]eploy.env",
 		"cd sub && cat *.env",
-		"cat " + dir + "/*.env",
+		"cat " + filepath.ToSlash(dir) + "/*.env",
 		// The prefix takes effect after the operands are expanded, and `-euo
 		// pipefail` carries no `f`: neither changes the set, driven.
 		"GLOBIGNORE=x cat *.env",
@@ -150,7 +151,7 @@ func TestAGlobBashWouldExpandDifferentlyIsRecorded(t *testing.T) {
 		{"GLOBIGNORE assigned at another index", "GLOBIGNORE[1]=x; cat *.env", "changes how the shell expands"},
 		{"after an eval", "eval x=1; cat *.env", "changes how the shell expands"},
 		// Absolute, since a source also loses the directory (Q226).
-		{"after a source", "source rc; cat " + dir + "/*.env", "changes how the shell expands"},
+		{"after a source", "source rc; cat " + filepath.ToSlash(dir) + "/*.env", "changes how the shell expands"},
 		{"in a backtick body after a shopt", "shopt -s dotglob; echo `cat *.env`", "changes how the shell expands"},
 		{"in a quoted body after a shopt", "shopt -s dotglob; echo \"$(cat *.env)\"", "changes how the shell expands"},
 		{"a class Go cannot compile", "cat *.[env", "cannot expand"},
@@ -221,6 +222,9 @@ func TestAQuotedGlobExpandsWhereBashWouldNot(t *testing.T) {
 // directory, and three names that carry a space, a bracket and a `?`.
 func globFixture(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the tree holds d/q?.txt, a name Windows cannot create, and the bash sets are taken over it")
+	}
 	// Physical, because a `..` row resolves through the links above it, and
 	// macOS keeps the temp dir under /var -> /private/var.
 	root, err := filepath.EvalSymlinks(t.TempDir())

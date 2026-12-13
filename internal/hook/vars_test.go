@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -133,9 +134,15 @@ func TestThePortNeverResolvesToALiteralBashWouldNotUse(t *testing.T) {
 		"P=/lit; printf '%s' P >/dev/null ; $P/f": true, "P=/lit; cd /tmp ; $P/f": true,
 		"P=/lit && Q=/lit2 ; $Q/f": true, "cd /tmp && P=/lit ; $P/f": true,
 	}
+	// On Windows `/home/me` and `/tmp` are wherever Git Bash's mount table puts
+	// them, which nothing here reads, so the port declines these.
+	posixRooted := map[string]bool{"P=~/h ; $P/f": true, "P=~ ; $P/f": true, "cd /tmp && P=/lit ; $P/f": true}
 	for _, row := range rows {
 		name := row.setup + " ; " + row.probe
 		t.Run(name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && posixRooted[name] {
+				t.Skip("a path rooted outside a drive letter is not resolved on Windows")
+			}
 			got := probeVars(t, row.setup, row.probe)
 			if got != row.want && !strings.Contains(got, "$") {
 				t.Errorf("port resolved %q, bash gave %q", got, row.want)
@@ -452,6 +459,9 @@ func TestLiteralLoopItem(t *testing.T) {
 		"":           "",
 	} {
 		t.Run(raw, func(t *testing.T) {
+			if runtime.GOOS == "windows" && raw == "~/notes.md" {
+				t.Skip("HOME=/home/me is rooted outside a drive letter, which is not resolved on Windows")
+			}
 			got, ok := literalLoopItem(raw)
 			if want == "" {
 				if ok {

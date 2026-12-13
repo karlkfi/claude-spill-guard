@@ -3,6 +3,7 @@ package hook
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -435,7 +436,7 @@ func TestAnInputRedirectOfAGuardedPathIsRefused(t *testing.T) {
 // port's gain matters most in.
 func TestAGuardedPathReachedThroughAVariableIsRefused(t *testing.T) {
 	dir, name := dotenv(t)
-	code, stdout, stderr := drive(t, bashCall(t, "SP="+dir+"; cat $SP/"+name, t.TempDir()))
+	code, stdout, stderr := drive(t, bashCall(t, "SP="+filepath.ToSlash(dir)+"; cat $SP/"+name, t.TempDir()))
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 	}
@@ -566,6 +567,11 @@ func TestAnAtTokenNamingAnEmptyDotenvIsRefused(t *testing.T) {
 // A token that will not resolve defers on its own, and beside a refused one it
 // must not turn the block into no verdict, in either order.
 func TestARefusedAtTokenBesideAGapStillBlocks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Opening a path under a regular file is ENOENT there, where POSIX
+		// says ENOTDIR, so the token below is absent rather than a gap.
+		t.Skip("@notes.txt/x defers only where opening a path under a file is ENOTDIR")
+	}
 	dir := t.TempDir()
 	writeFile(t, dir, ".env", "PORT=3000\n")
 	writeFile(t, dir, "notes.txt", "hello\n")

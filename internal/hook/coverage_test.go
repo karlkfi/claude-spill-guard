@@ -729,6 +729,9 @@ func TestTheCoverageLogRotatesAtTheCap(t *testing.T) {
 // The log is 0600. The operands name paths on this machine, which is somebody's
 // directory layout even though no value is in there.
 func TestTheCoverageLogIsNotWorldReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no mode bits: Go reports 0666 for any writable file, and access is the ACL's")
+	}
 	dir := t.TempDir()
 	code, stdout, stderr := drive(t, bashCall(t, "wc -l $SOME_VAR", dir))
 	deferred(t, code, stdout, stderr)

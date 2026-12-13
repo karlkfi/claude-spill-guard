@@ -1246,7 +1246,7 @@ func TestASubstitutionBodyResolvesWhereItWasWritten(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 		}
-		if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join("b", "deploy.env")) {
+		if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join("b", "deploy.env"))) {
 			t.Errorf("reason = %q, want the file under b", reason)
 		}
 	})
@@ -1355,7 +1355,7 @@ func TestEachSegmentResolvesAgainstItsOwnDirectory(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(planted, "deploy.env")) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(planted, "deploy.env"))) {
 				t.Errorf("reason = %q, want the file under %s", reason, planted)
 			}
 		})
@@ -1479,7 +1479,7 @@ func TestAMoveInASubshellReachesTheCommandsInsideIt(t *testing.T) {
 			if stdout == "" {
 				t.Fatalf("allowed with no verdict, want a block naming %s (stderr: %q)", tc.key, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(root, filepath.FromSlash(tc.key))) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(root, filepath.FromSlash(tc.key)))) {
 				t.Errorf("reason = %q, want the file at %s", reason, tc.key)
 			}
 		})
@@ -1553,7 +1553,7 @@ func TestACompoundInAPipelineOrAFunctionBodyKeepsItsMove(t *testing.T) {
 			if stdout == "" {
 				t.Fatalf("allowed with no verdict, want a block naming %s (stderr: %q)", tc.key, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(root, filepath.FromSlash(tc.key))) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(root, filepath.FromSlash(tc.key)))) {
 				t.Errorf("reason = %q, want the file at %s", reason, tc.key)
 			}
 		})
@@ -1719,7 +1719,7 @@ func TestAMoveThroughAWordTheHookCannotNameIsNotFollowed(t *testing.T) {
 			if stdout == "" {
 				t.Fatalf("allowed with no verdict, want a block naming %s (stderr: %q)", tc.key, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(root, filepath.FromSlash(tc.key))) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(root, filepath.FromSlash(tc.key)))) {
 				t.Errorf("reason = %q, want the file at %s", reason, tc.key)
 			}
 		})
@@ -1884,37 +1884,38 @@ func TestACdThisCannotFollowLeavesTheOperandUnsettled(t *testing.T) {
 // path finds it.
 func TestAnOperandFromALiteralAssignmentIsResolved(t *testing.T) {
 	dir, name := planted(t)
+	slashed := filepath.ToSlash(dir)
 	for _, command := range []string{
-		"SP=" + dir + "; cat $SP/" + name,
-		"SP=" + dir + "; cat \"$SP/" + name + "\"",
-		"SP=" + dir + "; cat ${SP}/" + name,
-		"export SP=" + dir + "; cat $SP/" + name,
-		"SP=" + dir + "\ncat $SP/" + name,
-		"A=" + dir + "; SP=$A; cat $SP/" + name,
+		"SP=" + slashed + "; cat $SP/" + name,
+		"SP=" + slashed + "; cat \"$SP/" + name + "\"",
+		"SP=" + slashed + "; cat ${SP}/" + name,
+		"export SP=" + slashed + "; cat $SP/" + name,
+		"SP=" + slashed + "\ncat $SP/" + name,
+		"A=" + slashed + "; SP=$A; cat $SP/" + name,
 		// The shape Q136 measured: a scratchpad path written down once, a
 		// redirect through it, and a reader of the result.
-		"SP=" + dir + "; python3 -c pass > \"$SP/unit.log\" 2>&1; rc=$?; tail -30 \"$SP/" + name + "\"",
+		"SP=" + slashed + "; python3 -c pass > \"$SP/unit.log\" 2>&1; rc=$?; tail -30 \"$SP/" + name + "\"",
 		// The cd tracker sees the substituted target.
-		"D=" + dir + "; cd $D && cat " + name,
+		"D=" + slashed + "; cd $D && cat " + name,
 		// An input redirect is an operand now (#121), and it is substituted too.
-		"SP=" + dir + "; cat < $SP/" + name,
+		"SP=" + slashed + "; cat < $SP/" + name,
 		// Reached through &&, after segments certain to have run: an
 		// assignment, and a cd the tracker followed. The shape the week's
 		// 220 `cd "$(git rev-parse --show-toplevel)" && SP=…` calls take.
-		"X=1 && SP=" + dir + "; cat $SP/" + name,
-		"cd " + dir + " && SP=" + dir + "; cat $SP/" + name,
+		"X=1 && SP=" + slashed + "; cat $SP/" + name,
+		"cd " + slashed + " && SP=" + slashed + "; cat $SP/" + name,
 		// And within its own list after a command: the cat runs only if the
 		// assignment did.
-		"true && SP=" + dir + " && cat $SP/" + name,
+		"true && SP=" + slashed + " && cat $SP/" + name,
 		// A queued body, which is the only shape that reads the map by
 		// position rather than in order (Q165). Backticks and a quoted `$(…)`
 		// are the two spellings Segments does not flatten into this pass, so
 		// they are the two that exercise the seed at all.
-		"SP=" + dir + "; echo `cat $SP/" + name + "`",
-		"SP=" + dir + "; echo \"$(cat $SP/" + name + ")\"",
+		"SP=" + slashed + "; echo `cat $SP/" + name + "`",
+		"SP=" + slashed + "; echo \"$(cat $SP/" + name + ")\"",
 		// A body inside a body: the seed the outer marker was recorded with is
 		// what the inner walk starts from, which is upstream's `inherited`.
-		"SP=" + dir + "; echo \"$(echo `cat $SP/" + name + "`)\"",
+		"SP=" + slashed + "; echo \"$(echo `cat $SP/" + name + "`)\"",
 		// Reassigned AFTER the body. This is where the port is wider than
 		// upstream rather than narrower: `stable_vars` drops a name assigned
 		// twice anywhere in the string, so upstream resolves nothing here,
@@ -1922,7 +1923,7 @@ func TestAnOperandFromALiteralAssignmentIsResolved(t *testing.T) {
 		// and bash ran the body before the second assignment. The row in the
 		// unresolved test beside it is the same string with the FIRST
 		// assignment removed, which is what keeps this from resolving to /b.
-		"SP=" + dir + "; echo `cat $SP/" + name + "`; SP=/b",
+		"SP=" + slashed + "; echo `cat $SP/" + name + "`; SP=/b",
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, t.TempDir()))
@@ -2081,7 +2082,7 @@ func TestALoopVariableResolvesToTheFilesBashIterates(t *testing.T) {
 				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 			}
 			reason := reasonOf(t, stdout)
-			if !strings.Contains(reason, filepath.FromSlash(tc.wants)) {
+			if !strings.Contains(reason, rendered(filepath.FromSlash(tc.wants))) {
 				t.Errorf("reason = %q, want the candidate %q opened", reason, tc.wants)
 			}
 		})
@@ -2394,7 +2395,7 @@ func TestACDPATHAssignedEarlierInTheStringLosesTheDirectory(t *testing.T) {
 			if code != 0 || stdout == "" {
 				t.Fatalf("exit code = %d, stdout = %q, want a block on the local copy (stderr: %q)", code, stdout, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(cwd, "target", "f")) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(cwd, "target", "f"))) {
 				t.Errorf("reason = %q, want the local copy", reason)
 			}
 		})
@@ -2457,7 +2458,7 @@ func TestANamerefLosesWhatItCouldAssign(t *testing.T) {
 			if code != 0 || stdout == "" {
 				t.Fatalf("exit code = %d, stdout = %q, want a block on the local copy (stderr: %q)", code, stdout, stderr)
 			}
-			if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join(root, tc.local)) {
+			if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join(root, tc.local))) {
 				t.Errorf("reason = %q, want the local copy", reason)
 			}
 		})
@@ -2651,7 +2652,7 @@ func TestAQuotedCaseOpensNoClause(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 	}
-	if reason := reasonOf(t, stdout); !strings.Contains(reason, filepath.Join("sub", name)) {
+	if reason := reasonOf(t, stdout); !strings.Contains(reason, rendered(filepath.Join("sub", name))) {
 		t.Errorf("reason does not name sub/%s: %q", name, reason)
 	}
 }
