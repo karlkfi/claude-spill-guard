@@ -58,6 +58,7 @@ func unsettledTree(t *testing.T) string {
 // it prints. A rewrite this hook refused in turn would hand the model a fix
 // that loops.
 func TestAnUnsettledReaderIsRefusedTowardTheFilter(t *testing.T) {
+	bashShell(t)
 	dir := unsettledTree(t)
 	for _, tc := range []struct{ command, says string }{
 		{`cat "$F"`, "expands at run time"},

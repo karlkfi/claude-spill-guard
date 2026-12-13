@@ -2764,6 +2764,7 @@ func TestAPrefixThatIsOnlyAssignmentShapedAfterExpansionIsNotPeeled(t *testing.T
 // program bash cannot find, because what is an assignment was settled before
 // the expansion.
 func TestASplitValueIsTheCommandItCarries(t *testing.T) {
+	bashShell(t)
 	dir, name := planted(t)
 	if err := os.MkdirAll(filepath.Join(dir, "w"), 0o755); err != nil {
 		t.Fatal(err)

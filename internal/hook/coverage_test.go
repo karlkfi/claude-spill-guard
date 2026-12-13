@@ -156,6 +156,7 @@ func TestACoverageRecordCarriesNoScannedValue(t *testing.T) {
 // anything is opened (TestAKeyInACallsOwnStringsBlocks). So Bash assembles or
 // globs it, a NUL takes the binary skip, and the clean names below pin the rest.
 func TestACoverageRecordCarriesNoPathItCouldNotOpen(t *testing.T) {
+	bashShell(t)
 	dir := t.TempDir()
 	shut := filepath.Join(dir, "shut")
 	if err := os.Mkdir(shut, 0o000); err != nil {
@@ -365,6 +366,7 @@ func TestAKeyInACallsOwnStringsBlocks(t *testing.T) {
 // every arm here printed it. The rule or the skip reason still has to be there,
 // or the arm reached nothing.
 func TestAVerdictWithholdsAFileNameARuleMatches(t *testing.T) {
+	bashShell(t)
 	dir := t.TempDir()
 	put := func(sub string, content []byte) string {
 		t.Helper()

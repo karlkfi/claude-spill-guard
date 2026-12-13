@@ -385,6 +385,7 @@ func TestTheExpansionAgreesUnderZsh(t *testing.T) {
 // written-out `GLOBIGNORE=x` says the recording arm still fires when bash
 // really would assign.
 func TestAGlobIsNotRecordedForAnExpandedGLOBIGNORE(t *testing.T) {
+	bashShell(t)
 	dir, name := planted(t)
 	t.Run("expanded, so bash assigns nothing", func(t *testing.T) {
 		code, stdout, stderr := drive(t, bashCall(t, "V=GLOBIGNORE=x; $V; cat *.env", dir))
