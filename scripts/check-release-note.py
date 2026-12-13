@@ -16,6 +16,12 @@ block, a block that is empty, and a block that never closes. A block inside an
 HTML comment does not count: GitHub renders the comment as nothing, so whoever
 collects the notes from the rendered body would not see it.
 
+A pull request Dependabot opened passes without one. It writes its own body and
+nothing here can give it the template, and `.github/dependabot.yml` points it at
+`tools/` and the workflows alone, neither of which ships in an artifact, so its
+answer is `NONE` every time. The author is read from the payload, which the body
+cannot forge. Widen dependabot.yml to the shipped module and this stops holding.
+
 It is a workflow job and not a `make` gate, because the body exists only in the
 event payload. Locally, feed it one:
 
@@ -29,6 +35,7 @@ import re
 import sys
 from pathlib import Path
 
+DEPENDABOT = "dependabot[bot]"
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # CommonMark: up to three spaces of indent, three or more backticks or tildes,
 # and the info string's first word is the language.
@@ -88,8 +95,12 @@ def main():
     args = parser.parse_args()
 
     if args.event:
+        pull = json.loads(args.event.read_text())["pull_request"]
+        if (pull.get("user") or {}).get("login") == DEPENDABOT:
+            print(f"release-note: opened by {DEPENDABOT}, which reads as NONE")
+            return 0
         # A body nobody wrote arrives as null, not as an empty string.
-        body = json.loads(args.event.read_text())["pull_request"]["body"]
+        body = pull["body"]
     else:
         body = args.body_file.read_text()
 

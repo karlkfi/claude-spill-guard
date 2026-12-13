@@ -28,6 +28,7 @@ It also under-reports: commit subjects name what was changed, not what it does t
 
 The `release-note` workflow fails a pull request whose body has no such block, or an empty one, and re-runs when the body is edited.
 `NONE` passes.
+So does a pull request Dependabot opened, with no block at all: it writes its own body, and [`dependabot.yml`](../../.github/dependabot.yml) points it only at `tools/` and the workflows, so its answer is always `NONE`.
 The check exists because the field was skipped more often than filled: 1 of the 17 pull requests merged between v0.6.0 and v0.6.1 carried a block, and that one said `NONE`.
 The likely cause is `gh pr create --body-file`, which never shows the template.
 [`check-release-note.py`](../../scripts/check-release-note.py) runs it locally against a body saved to a file.
