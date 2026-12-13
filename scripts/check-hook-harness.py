@@ -303,6 +303,18 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
                drive(claude, plugin, cwd, read("planted.txt"), env_extra=real))
     must_block("Read of the planted file by a non-ASCII path",
                drive(claude, plugin, cwd, read("ключ.txt"), env_extra=real))
+    if os.name == "nt":
+        # Claude Code resolves a rooted path itself, to the working directory's
+        # drive, so a hook joining it to the working directory opens nothing.
+        full = cwd / "planted.txt"
+        rooted = str(full)[len(full.drive):]
+        posix = "/" + full.drive[0].lower() + rooted.replace("\\", "/")
+        for spelling in (posix, rooted):
+            must_block(f"Read of the planted file as {spelling}", drive(
+                claude, plugin, cwd, {"name": "Read", "input": {"file_path": spelling}},
+                env_extra=real))
+            must_stop_prompt(f"a prompt splicing the planted file as @{spelling}", drive(
+                claude, plugin, cwd, prompt=f"look at @{spelling}", env_extra=real))
     must_stop_prompt("a prompt carrying the key",
                      drive(claude, plugin, cwd, prompt=f"look at {key}", env_extra=real))
     must_stop_prompt("the binary missing",
