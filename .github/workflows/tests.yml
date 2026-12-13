@@ -3566,7 +3566,7 @@ jobs:
       # Only the tests that compile on Windows alone, which no other leg can
       # run. `go test -run` exits 0 when it matches nothing, so the PASS line
       # is what says one ran.
-      - name: The tests only Windows can run
+      - name: The TestOnWindows tests only, not the whole suite
         if: runner.os == 'Windows'
         shell: bash
         run: |
@@ -3575,10 +3575,12 @@ jobs:
           if [ "$rc" -ne 0 ]; then
             exit "$rc"
           fi
-          if ! grep -q '^--- PASS: TestOnWindowsAnExistingBashIsTheToolShell ' windows.log; then
-            echo "::error::go test passed without running the Windows shell test" >&2
-            exit 1
-          fi
+          for name in AnExistingBashIsTheToolShell AGlobUnderAGitBashPathIsRecorded; do
+            if ! grep -q "^--- PASS: TestOnWindows$name " windows.log; then
+              echo "::error::go test passed without running TestOnWindows$name" >&2
+              exit 1
+            fi
+          done
 
   # Two measured fail-opens, one job. `gofmt -l` lists every unformatted file
   # and exits 0. `go test ./...` exits 0 for a package with no test files, so

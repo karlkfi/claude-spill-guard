@@ -142,6 +142,10 @@ def drive(claude, plugin, cwd, call=None, prompt="hello", env_extra=None):
     home = Path(tempfile.mkdtemp(prefix="harness-home-"))
     env = dict(os.environ)
     env.pop("SPILL_GUARD_BIN", None)
+    if os.name == "nt":
+        # So the SHELL a hook sees is the one the harness set.
+        env.pop("SHELL", None)
+        env.pop("CLAUDE_CODE_SHELL", None)
     env.update({
         "PATH": path_without_spill_guard(),
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_address[1]}",
@@ -293,6 +297,12 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
         must_block("a Bash reader over the planted file", drive(
             claude, plugin, cwd,
             {"name": "Bash", "input": {"command": "cat planted.txt", "description": "read"}},
+            env_extra=real))
+        # A glob is expanded only where the hook can tell the tool shell is
+        # bash, from the SHELL the harness hands it.
+        must_block("a Bash glob over the planted file", drive(
+            claude, plugin, cwd,
+            {"name": "Bash", "input": {"command": "cat plant*.txt", "description": "read"}},
             env_extra=real))
         must_refuse_nul("Bash", f'cat "$X" {key} \x00')
     if has_ps:

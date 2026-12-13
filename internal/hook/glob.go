@@ -135,6 +135,13 @@ func expansion(operand, cwd string, cwdUnknown, globsAltered, qualified bool) (s
 	if err != nil || path == "" || !isGlob(operand) {
 		return path, false, err
 	}
+	// Windows only, as elsewhere a leading `/` is absolute. Git Bash reads
+	// `/c/proj` from its own root, resolve has joined it to cwd, and a walk
+	// there matches nothing and records nothing.
+	if strings.HasPrefix(operand, "/") && !filepath.IsAbs(operand) {
+		return "", false, errors.New("a file operand is a glob under a path only " +
+			"Git Bash can read, so which files it names is not settled here")
+	}
 	// Ahead of the options, because a shell that is not bash does not have
 	// them: blaming a `shopt` for a set zsh computed another way names the
 	// wrong cause. shell.go carries the ladder.
