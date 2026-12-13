@@ -704,7 +704,7 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 				arms["a walk that outlasts the deadline"] = func(stdout, stderr *bytes.Buffer) int {
 					ctx, pace, stalled := stallOn(tc.stall, true)
 					code := runPaced(ctx, pace, time.Now(), unhurried, strings.NewReader(tc.payload), stdout, stderr)
-					if !stalled.Load() {
+					if !reached(stalled) {
 						t.Errorf("the walk never reached %s, so this arm stalled nothing", tc.stall)
 					}
 					return code
@@ -718,7 +718,7 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 					}()
 					select {
 					case code := <-done:
-						if !stalled.Load() {
+						if !reached(stalled) {
 							t.Errorf("the walk never reached %s, so this arm stalled nothing", tc.stall)
 						}
 						stdout.Write(out.Bytes())
@@ -743,19 +743,33 @@ func TestARefusalOnItsShapeDoesNotWaitOnTheBudget(t *testing.T) {
 
 // stallOn holds the goroutine that calls pace with label until the test binary
 // exits, so whatever was walking or scanning there never finishes, and ends
-// the deadline there first unless told to leave it an hour off. stalled
-// reports whether it fired.
-func stallOn(label string, expire bool) (context.Context, func(string), *atomic.Bool) {
+// the deadline there first unless told to leave it an hour off. stalled is
+// closed when it fires.
+func stallOn(label string, expire bool) (context.Context, func(string), <-chan struct{}) {
 	ctx, end := context.WithCancel(context.Background())
-	stalled := new(atomic.Bool)
+	stalled := make(chan struct{})
+	var fired atomic.Bool
 	return ctx, func(at string) {
-		if at == label && stalled.CompareAndSwap(false, true) {
+		if at == label && fired.CompareAndSwap(false, true) {
+			close(stalled)
 			if expire {
 				end()
 			}
 			select {}
 		}
 	}, stalled
+}
+
+// reached reports whether stalled closes within ten seconds. A refusal is
+// returned the moment it is reached, before the walk goes on to pace its
+// label, so the hook can return ahead of the stall it is held at.
+func reached(stalled <-chan struct{}) bool {
+	select {
+	case <-stalled:
+		return true
+	case <-time.After(10 * time.Second):
+		return false
+	}
 }
 
 // A walk the deadline outlasts without reaching a refusal defers with a record,
@@ -771,7 +785,7 @@ func TestAWalkTheDeadlineOutlastsDefersWithARecord(t *testing.T) {
 	ctx, pace, stalled := stallOn(walkLabel, true)
 	var out, errs bytes.Buffer
 	code := runPaced(ctx, pace, time.Now(), unhurried, strings.NewReader(payload), &out, &errs)
-	if !stalled.Load() {
+	if !reached(stalled) {
 		t.Fatal("the walk was never stalled, so the deferral below is not about it")
 	}
 	if reason := deferred(t, code, out.String(), errs.String()); !strings.Contains(reason, "did not finish inside its") {
@@ -805,7 +819,7 @@ func TestAnOverrideDowngradesARefusalTheBudgetRanOutOn(t *testing.T) {
 		"a walk that outlasts the deadline": func(stdout, stderr *bytes.Buffer) int {
 			ctx, pace, stalled := stallOn(refusedLabel, true)
 			code := runPaced(ctx, pace, time.Now(), unhurried, strings.NewReader(payload), stdout, stderr)
-			if !stalled.Load() {
+			if !reached(stalled) {
 				t.Error("the walk never reached the refusal, so this arm stalled nothing")
 			}
 			return code
