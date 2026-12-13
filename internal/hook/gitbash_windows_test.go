@@ -55,6 +55,7 @@ func TestOnWindowsDevNullIsTheDeviceItIsOnUnix(t *testing.T) {
 		"grep x f.txt /dev/null",
 		"diff /dev/null f.txt",
 		"cat f.txt - </dev/null",
+		`cd "$X" && cat /dev/null`,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
