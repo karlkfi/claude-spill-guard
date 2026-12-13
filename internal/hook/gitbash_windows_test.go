@@ -45,6 +45,24 @@ func TestOnWindowsAPathRootedOutsideADriveIsRefusedTowardTheFilter(t *testing.T)
 	}
 }
 
+// The answer Unix gives a device operand: a record, and the call proceeds.
+func TestOnWindowsDevNullIsTheDeviceItIsOnUnix(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "f.txt", "nothing here\n")
+	for _, command := range []string{
+		"cat /dev/null",
+		"cat < /dev/null",
+		"grep x f.txt /dev/null",
+		"diff /dev/null f.txt",
+		"cat f.txt - </dev/null",
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			deferred(t, code, stdout, stderr)
+		})
+	}
+}
+
 // Git Bash expands `~` from HOME and falls back to USERPROFILE only when HOME
 // is unset, so a HOME of either spelling is the one read.
 func TestOnWindowsATildeIsHOMEWhereItDiffersFromUSERPROFILE(t *testing.T) {

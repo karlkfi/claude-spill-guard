@@ -908,7 +908,12 @@ func grepToolTargets(in grepToolInput, cwd string) ([]target, error) {
 	}
 	path := cwd
 	if in.Path != nil && *in.Path != "" {
-		path = expandTilde(*in.Path)
+		path = *in.Path
+		// The tool is Claude Code's, not a shell's, so its home is the
+		// harness's: os.UserHomeDir, which is USERPROFILE on Windows.
+		if home, err := os.UserHomeDir(); err == nil && (path == "~" || strings.HasPrefix(path, "~/")) {
+			path = filepath.Join(home, path[1:])
+		}
 		if !filepath.IsAbs(path) {
 			if cwd == "" {
 				return targets, errors.New("the Grep call names a relative path and " +
