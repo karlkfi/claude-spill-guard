@@ -15,46 +15,27 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.13'
-      - name: extract the Windows step's script from PR 2's tests.yml, verbatim
+      - name: PR 2's tree, SHELL as the runner sets it
         run: |
           git fetch -q origin claude/q299-windows-tests
           git checkout -q origin/claude/q299-windows-tests
           git log --oneline -1
-          python3 - <<'PY'
-          lines = open(".github/workflows/tests.yml", encoding="utf-8").read().split("\n")
-          i = lines.index("      - name: go test, the whole module")
-          while lines[i].strip() != "run: |":
-              i += 1
-          body = []
-          for l in lines[i + 1:]:
-              if l.strip() and not l.startswith("          "):
-                  break
-              body.append(l[10:])
-          open("../step.sh", "w").write("\n".join(body).rstrip() + "\n")
-          PY
-          cat ../step.sh
-      - name: the step as written, on PR 2's tree
+          echo "SHELL=$SHELL"
+          go test -count=1 -v ./internal/hook > ../unset.log 2>&1 && rc=0 || rc=$?
+          echo "rc=$rc"; grep -E -- '--- FAIL' ../unset.log | grep -vE '^--- FAIL' | sed 's/[0-9]\{6,\}/N/g' || true
+      - name: PR 2's tree, SHELL naming Git Bash's bash.exe
         run: |
-          bash -e -o pipefail ../step.sh > ../clean.log 2>&1 && rc=0 || rc=$?
-          echo "clean: step exit $rc"
-          grep -c '^--- PASS' windows.log; grep -c '^--- SKIP' windows.log; grep -E '^(ok|FAIL) ' windows.log
-          grep -E '^--- (PASS|SKIP): TestOnWindows' windows.log
-          echo "skips:"; grep -E '^\s*--- SKIP' windows.log
-          echo "fails:"; grep -E -- '--- FAIL|^FAIL' windows.log || true
-          grep -E -A12 -- '--- FAIL' windows.log | head -150 || true
-      - name: the step with a planted failure in a package other than hook
-        run: |
-          printf 'package scan\n\nimport "testing"\n\nfunc TestPlantedFailure(t *testing.T) { t.Fatal("planted") }\n' > internal/scan/zz_planted_test.go
-          bash -e -o pipefail ../step.sh > ../planted.log 2>&1 && rc=0 || rc=$?
-          echo "planted: step exit $rc"
-          grep -E 'planted|^FAIL' ../planted.log | head
-          rm internal/scan/zz_planted_test.go
-      - name: the step with a TestOnWindows test renamed away
-        run: |
-          sed -i 's/func TestOnWindowsDevNullIsTheDeviceItIsOnUnix/func TestRenamedDevNull/' internal/hook/gitbash_windows_test.go
-          bash -e -o pipefail ../step.sh > ../renamed.log 2>&1 && rc=0 || rc=$?
-          echo "renamed: step exit $rc"
-          tail -3 ../renamed.log
+          export SHELL="$(cygpath -w "$(command -v bash)")"
+          echo "SHELL=$SHELL"
+          go test -count=1 -v ./internal/hook > ../pinned.log 2>&1 && rc=0 || rc=$?
+          echo "rc=$rc"; grep -E -- '--- FAIL' ../pinned.log | grep -vE '^--- FAIL' | sed 's/[0-9]\{6,\}/N/g' || true
+      - name: copy the logs where upload-artifact reads them
+        if: always()
+        run: cp ../unset.log ../pinned.log .
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: q299-diag-shell
+          path: |
+            unset.log
+            pinned.log
