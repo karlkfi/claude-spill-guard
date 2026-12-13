@@ -16,6 +16,31 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'
+      - name: Git Bash path facts
+        run: |
+          set +e
+          d="$RUNNER_TEMP/q299b"; mkdir -p "$d/k/deep"; printf 'KEYFILE\n' > "$d/key.txt"; printf 'DEEPKEY\n' > "$d/k/key.txt"
+          posix="$(cygpath -u "$d")"; up="/$(echo "${posix:1:1}" | tr a-z A-Z)${posix:2}"
+          echo "posix=$posix upper=$up"
+          echo "--- mount table"; mount | head -20
+          echo "--- cygdrive prefix"; mount -p
+          echo "--- lowercase drive"; cat "$posix/key.txt"; echo "rc=$?"
+          echo "--- uppercase drive"; cat "$up/key.txt"; echo "rc=$?"
+          echo "--- bare drive dir"; ls -d "/${posix:1:1}"; echo "rc=$?"
+          echo "--- /tmp and /dev/stderr"; ls -d /tmp; cygpath -w /tmp; ls -l /dev/stderr; echo "rc=$?"
+          echo "--- a two-letter root"; ls -d /da; echo "rc=$?"
+          echo "--- HOME vs USERPROFILE"; echo "HOME=$HOME USERPROFILE=$USERPROFILE"
+          HOME="$posix" bash -c 'echo "tilde with HOME=posix: ~"; cat ~/key.txt'
+          echo "--- links"
+          cd "$d"
+          MSYS=winsymlinks:nativestrict ln -s k/deep Z; echo "ln Z rc=$?"
+          MSYS=winsymlinks:nativestrict ln -s nowhere D; echo "ln D rc=$?"
+          MSYS=winsymlinks:nativestrict ln -s LOOP LOOP; echo "ln LOOP rc=$?"
+          ls -la
+          cmd //c dir
+          echo "--- cat Z/../key.txt (POSIX: k/key.txt=DEEPKEY)"; cat Z/../key.txt; echo "rc=$?"
+          echo "--- cat D/../key.txt (POSIX: nothing)"; cat D/../key.txt; echo "rc=$?"
+          echo "--- cat LOOP/../key.txt (POSIX: ELOOP)"; cat LOOP/../key.txt; echo "rc=$?"
       - name: environment
         run: |
           go version; bash --version | head -1
