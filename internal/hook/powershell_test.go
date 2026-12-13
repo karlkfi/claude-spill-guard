@@ -209,3 +209,89 @@ func TestAPowerShellEnvironmentDumpIsRefusedOnItsShape(t *testing.T) {
 		})
 	}
 }
+
+// The PowerShell hatch is a leading assignment statement, and the files the
+// command after it names are still read.
+func TestThePowerShellOverrideDowngradesABlockToAConfirmation(t *testing.T) {
+	dir, name := planted(t)
+	_, stdout, _ := drive(t, powershellCall(t, "Get-Content "+name, dir))
+	if got := verdictOf(t, stdout); got != "deny" {
+		t.Fatalf("without it: permissionDecision = %q, want deny", got)
+	}
+	code, stdout, stderr := drive(t,
+		powershellCall(t, "$env:SPILL_GUARD_OVERRIDE='the key names are what I need'; Get-Content "+name, dir))
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+	}
+	if got := verdictOf(t, stdout); got != "ask" {
+		t.Errorf("with it: permissionDecision = %q, want ask", got)
+	}
+	reason := reasonOf(t, stdout)
+	if !strings.Contains(reason, "aws-access-key-id") || !strings.Contains(reason, name) {
+		t.Errorf("the confirmation does not name the rule and the file: %q", reason)
+	}
+}
+
+// Only the exact shape arms. A key in the command text is what tells an armed
+// hatch from one that is not, since every spelling here falls outside the
+// alphabet and leaves no file read.
+func TestOnlyTheExactPowerShellSpellingArmsTheOverride(t *testing.T) {
+	cmd := "Write-Output " + secret
+	for _, tc := range []struct{ name, command, want string }{
+		{"exact", "$env:SPILL_GUARD_OVERRIDE='why'; " + cmd, "ask"},
+		{"spaced", "  $env:SPILL_GUARD_OVERRIDE = 'why' ;" + cmd, "ask"},
+		{"double quotes", `$env:SPILL_GUARD_OVERRIDE="why"; ` + cmd, "deny"},
+		{"doubled quote", "$env:SPILL_GUARD_OVERRIDE='it''s fine'; " + cmd, "deny"},
+		{"newline", "$env:SPILL_GUARD_OVERRIDE='why'\n" + cmd, "deny"},
+		{"other case", "$ENV:spill_guard_override='why'; " + cmd, "deny"},
+		{"after the command", cmd + "; $env:SPILL_GUARD_OVERRIDE='why'; Write-Output done", "deny"},
+		{"second statement", "$x=1; $env:SPILL_GUARD_OVERRIDE='why'; " + cmd, "deny"},
+		{"bash spelling", "SPILL_GUARD_OVERRIDE=why " + cmd, "deny"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stdout, _ := drive(t, powershellCall(t, tc.command, t.TempDir()))
+			if got := verdictOf(t, stdout); got != tc.want {
+				t.Errorf("permissionDecision = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAPowerShellOverrideWithNoReasonIsNotAnOverride(t *testing.T) {
+	dir, name := planted(t)
+	_, stdout, _ := drive(t, powershellCall(t, "$env:SPILL_GUARD_OVERRIDE=''; Get-Content "+name, dir))
+	if got := verdictOf(t, stdout); got != "deny" {
+		t.Errorf("permissionDecision = %q, want deny", got)
+	}
+	if reason := reasonOf(t, stdout); !strings.Contains(reason, "says nothing about why") {
+		t.Errorf("the block does not say what is missing: %q", reason)
+	}
+}
+
+// The prefix is stripped before the alphabet check, so what follows it is read
+// as it would be alone: plain words get a verdict, anything else defers.
+func TestThePowerShellOverrideIsInertOnACallThatDefers(t *testing.T) {
+	dir := t.TempDir()
+	for _, command := range []string{
+		"Get-Content $f",
+		"$env:SPILL_GUARD_OVERRIDE='why'; Get-Content $f",
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, powershellCall(t, command, dir))
+			deferred(t, code, stdout, stderr)
+		})
+	}
+	writeFile(t, dir, "notes.txt", "nothing here but prose\n")
+	allowed(t, powershellCall(t, "$env:SPILL_GUARD_OVERRIDE='checked by hand'; Get-Content notes.txt", dir))
+}
+
+// The assignment outlives the call in the tool's shell. That is harmless only
+// because the hook never reads the environment, which this pins.
+func TestThePowerShellOverrideIsNotReadFromTheEnvironment(t *testing.T) {
+	dir, name := planted(t)
+	t.Setenv(overrideVar, "set by an earlier call")
+	_, stdout, _ := drive(t, powershellCall(t, "Get-Content "+name, dir))
+	if got := verdictOf(t, stdout); got != "deny" {
+		t.Errorf("permissionDecision = %q, want deny", got)
+	}
+}

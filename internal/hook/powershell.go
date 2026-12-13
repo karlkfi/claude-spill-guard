@@ -91,6 +91,7 @@ func readsStream(words []string) bool {
 func powershellTargets(command, cwd string, heard *reach) ([]target, error) {
 	targets := []target{text(commandLabel, []byte(command))}
 	heard.collected(targets[0])
+	_, command, _ = powershellHatch(command)
 	for _, r := range command {
 		if !plainPowershell(r) {
 			return targets, fmt.Errorf("%w: it holds %q, and this reads only "+

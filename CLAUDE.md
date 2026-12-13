@@ -40,7 +40,7 @@ Read `docs/design/README.md` before writing code; read `docs/design/language-cho
 
 `internal/hook/` now exists and the binary reaches the pipeline through it, so `spill-guard hook` scans a payload and blocks.
 The ruleset it uses is the one `rules/embed.go` compiles in, which is how the design settles version skew: a binary and a ruleset that cannot be separated cannot disagree.
-One of the two escape hatches the design names is wired — `SPILL_GUARD_OVERRIDE=` on a `Bash` command, read from an inline assignment prefix and never from the environment, and it downgrades a block to a confirmation rather than to an allow.
+One of the two escape hatches the design names is wired — `SPILL_GUARD_OVERRIDE=` as an inline assignment prefix on a `Bash` command, or `$env:SPILL_GUARD_OVERRIDE='<reason>';` as the first statement of a `PowerShell` one, read from the command string and never from the environment, and it downgrades a block to a confirmation rather than to an allow.
 The other, a project ruleset at `.claude/spill-guard.json`, is retired: there is one ruleset and it is the one compiled in.
 A file the model can write is a two-step bypass — disable the rule, then read the secret — and a precision complaint is answered by changing the shipped set in a PR somebody reviews.
 The loader has no second source, so restoring one takes a reviewed diff.
@@ -97,6 +97,7 @@ The table is in `docs/design/README.md` under *The hook command has to parse und
 The `PowerShell` tool's command string is scanned, and so are the files `Get-Content` and `Select-String` name, but only in a command made of ASCII words and `._-/\:`, split by whitespace, `;` and `|`.
 That alphabet is the whole of the tokenizer: inside it PowerShell has no quote or expansion state, so splitting on whitespace is its own reading, and anything outside it — a quote, `$`, a bracket, a Unicode dash — is a coverage record rather than a parse.
 A command with no row in `internal/hook/powershell.go`'s tables records too, unlike on `Bash`, because PowerShell names resolve through aliases at run time and dozens of cmdlets emit what a `-Path` names.
+The override's statement is the one exception to the alphabet: only that exact single-quoted spelling arms, and it is stripped before the check, so the rest of the command is read as it would be alone.
 Do not widen the alphabet by porting `internal/bash`'s quote handling: that is the hand-rolled parser this file forbids, and this machine has no `pwsh` to drive one against.
 
 The timeout is 60 seconds, matching branch-guard, and **expiry allows the call** — driven 2026-09-03 on 2.1.251, both events.

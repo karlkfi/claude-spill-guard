@@ -137,7 +137,7 @@ These go straight through, each driven through the binary unless it says otherwi
 - **A value no rule knows.** A password in `deploy.env` passes `cat`, because the path refusal covers `.env` and the credential files above rather than every name with `env` in it.
 - **`!` bash mode and skill loads**, by the measurements in [`docs/design/`](docs/design/README.md) rather than by this drive.
   `!cat` is not a tool call, and a skill load names no file.
-- **Someone who means it.** A `SPILL_GUARD_OVERRIDE=<reason>` prefix on a `Bash` command turns a block into a confirmation prompt.
+- **Someone who means it.** A `SPILL_GUARD_OVERRIDE=<reason>` prefix on a `Bash` command, or `$env:SPILL_GUARD_OVERRIDE='<reason>';` ahead of a `PowerShell` one, turns a block into a confirmation prompt.
 
 ## A finding blocks, a gap does not
 

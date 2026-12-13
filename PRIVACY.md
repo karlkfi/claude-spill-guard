@@ -73,7 +73,7 @@ It is a net, not a wall:
 
 - It cannot see the output of an arbitrary shell command before that command runs.
 - It detects by local heuristics, so it misses secrets that look like ordinary text.
-- The override is an inline `SPILL_GUARD_OVERRIDE=<reason>` prefix on a `Bash` command, by design, and it turns a block into a confirmation rather than an allow.
+- The override is an inline `SPILL_GUARD_OVERRIDE=<reason>` prefix on a `Bash` command, or a leading `$env:SPILL_GUARD_OVERRIDE='<reason>';` statement on a `PowerShell` one, by design, and it turns a block into a confirmation rather than an allow.
   It is never read from the environment: [`internal/hook/override.go`](internal/hook/override.go) refuses that by name, because an exported variable or a `settings.json` `env` block would turn a per-call hatch into a standing one that nothing reports.
 
 Treat it as a backstop for the mistake, not as a control that makes it safe to keep credentials where a session can read them.

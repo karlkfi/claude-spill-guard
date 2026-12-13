@@ -30,7 +30,7 @@ The boundary that matters here is the one between the local filesystem and the m
 ## What it is not
 
 - **Not a git scanner.** The commit boundary already has good tools.
-- **Not a defense against a user who means it.** The escape hatch is one inline `SPILL_GUARD_OVERRIDE=` prefix on a `Bash` command.
+- **Not a defense against a user who means it.** The escape hatch is one inline `SPILL_GUARD_OVERRIDE=` prefix on a `Bash` command, or one leading `$env:SPILL_GUARD_OVERRIDE='<reason>';` statement on a `PowerShell` command.
   This is a net for the accident, not a wall against intent.
 - **Not remote anything.** No telemetry, no update check, no shared rule source, no daemon.
 - **Not a recall play.** Twelve precise rules beat seventy noisy ones.
@@ -1453,7 +1453,10 @@ That one is not driven: the harness call was refused by Claude Code's auto-mode 
 A gap does not hide a finding beside it, as on every other surface.
 
 A read of a guarded path is refused when the reader is the last stage, and `Get-ChildItem env:` is refused when nothing follows it; both reasons name a PowerShell remedy rather than the Bash one.
-`SPILL_GUARD_OVERRIDE=` is still read on `Bash` alone.
+The override is `$env:SPILL_GUARD_OVERRIDE='<reason>';` as the first statement, single-quoted and ended by a semicolon; double quotes, a doubled quote in the reason, a newline in place of the semicolon, another casing and a later statement do not arm, so the block stands.
+Driven on `windows-latest` under PowerShell 7 and 5.1 (run 49133973869), a command after that statement runs unchanged and sees the variable set.
+The statement is stripped before the alphabet check, so the files the rest of the command names are read as they would be without it.
+The variable outlives the call in the tool's shell, which is harmless only because `override.go` never reads the environment: a later call with no statement still blocks.
 What a record costs on such a machine is unmeasured: no coverage log from one has been read.
 An interactive session was not driven, only `claude -p`, and whether the server flag that turns this tool on beside Git Bash is on for any account cannot be read from here.
 
@@ -2258,7 +2261,7 @@ Findings here carry a truncated `sha256(rule_id || value)` for dedup and nothing
 
 **There is no in-band bypass tag.** A magic string that turns the scanner off is a prompt-injection surface, because any content the model reads can contain it — including the file being scanned.
 The escape hatch is `SPILL_GUARD_OVERRIDE=` in command position, matching `WORKSPACE_GUARD_OVERRIDE` and `PROD_GUARD_OVERRIDE`.
-`internal/hook/override.go` reads it from an inline assignment prefix on a `Bash` command and from nowhere else — not from `os.Getenv`, because an exported variable and a `settings.json` `env` block are both durable, both silent, and both writable by the model, one of them at `.claude/settings.local.json`.
+`internal/hook/override.go` reads it from an inline assignment prefix on a `Bash` command, or a leading `$env:` statement on a `PowerShell` one, and from nowhere else — not from `os.Getenv`, because an exported variable and a `settings.json` `env` block are both durable, both silent, and both writable by the model, one of them at `.claude/settings.local.json`.
 
 **The prefix is one bash would call a prefix, and that took a lexer change.** A shell settles what a word IS before it removes the quotes, so `'SPILL_GUARD_OVERRIDE=x' cmd` is not an assignment at all -- bash looks for a program of that name, fails, and runs nothing.
 The lexer used to hand this layer a quote-stripped token with no record that a quote had been there, so nine spellings armed a hatch bash never applied, and `'if'` reached it too by being peeled as a reserved word.

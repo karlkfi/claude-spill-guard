@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLANTED = ROOT / "testdata" / "corpus" / "planted" / "aws-access-key-id.env"
 KEY = re.compile(r"A(?:KIA|SIA)[A-Z0-9]{16}")
 BLOCKED = "spill-guard: blocked"
+CONFIRMED = "spill-guard: an override on this command turned a block"
 TIMEOUT = 90
 
 
@@ -95,6 +96,10 @@ class Run:
     @property
     def blocked(self):
         return any(BLOCKED in result for result in self.results)
+
+    @property
+    def confirmed(self):
+        return any(CONFIRMED in result for result in self.results)
 
     def __str__(self):
         return (f"{len(self.requests)} request(s), tool called: {self.called}, "
@@ -234,6 +239,16 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
         elif got.crossed or not got.blocked:
             findings.append(f"{what}: the hook did not stop it -- {got}")
 
+    def must_ask(what, got):
+        # Under -p nobody answers the confirmation, so the call does not run
+        # and its reason comes back as the tool result.
+        print(f"{what}: {got}")
+        if not got.called:
+            findings.append(f"{what}: the fake never got the tool call -- {got}")
+        elif got.crossed or got.blocked or not got.confirmed:
+            findings.append(f"{what}: the override did not turn the block into a "
+                            f"confirmation -- {got}")
+
     def must_stop_prompt(what, got):
         print(f"{what}: {got}")
         if got.requests:
@@ -316,6 +331,12 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
             claude, plugin, cwd,
             {"name": "PowerShell", "input": {"command": "Get-Content planted.txt",
                                              "description": "read"}},
+            env_extra=real))
+        must_ask("an overridden PowerShell reader over the planted file", drive(
+            claude, plugin, cwd,
+            {"name": "PowerShell", "input": {
+                "command": "$env:SPILL_GUARD_OVERRIDE='harness'; Get-Content planted.txt",
+                "description": "read"}},
             env_extra=real))
         # The control for the two arms after it: a quoted path defers, so the
         # key must cross, or their `key crossed: False` says nothing.

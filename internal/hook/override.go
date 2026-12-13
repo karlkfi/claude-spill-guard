@@ -1,9 +1,14 @@
 package hook
 
-import "github.com/karlkfi/claude-spill-guard/internal/bash"
+import (
+	"regexp"
 
-// overrideVar is the escape hatch the design names, and an inline assignment
-// prefix on the Bash command is the only place it is read from.
+	"github.com/karlkfi/claude-spill-guard/internal/bash"
+)
+
+// overrideVar is the escape hatch the design names, and the command string is
+// the only place it is read from: an inline assignment prefix on Bash, and a
+// leading assignment statement on PowerShell.
 //
 // Never os.Getenv. An exported variable and a settings.json `env` block are
 // both durable, both silent, and both writable by the model --
@@ -17,9 +22,9 @@ const overrideVar = "SPILL_GUARD_OVERRIDE"
 // override reports whether this call carries the hatch, and what the caller
 // gave as the reason.
 //
-// PreToolUse Bash only. A prompt and a Read path have no command position, so
-// there is nowhere on either that is not content, and reading it out of one
-// would be the in-band tag the design refuses.
+// PreToolUse Bash and PowerShell only. A prompt and a Read path have no
+// command position, so there is nowhere on either that is not content, and
+// reading it out of one would be the in-band tag the design refuses.
 //
 // A prefix on any segment covers the whole call, matching prod-guard, because
 // the call is what Claude Code approves and what this scans: the command
@@ -30,7 +35,18 @@ const overrideVar = "SPILL_GUARD_OVERRIDE"
 // them is a call scanCall fails on for the same reason -- so the call blocks,
 // which is what a hatch nobody could find has to mean.
 func override(call payload, event Event) (why string, present bool) {
-	if event != PreToolUse || call.ToolName == nil || *call.ToolName != ToolBash {
+	if event != PreToolUse || call.ToolName == nil {
+		return "", false
+	}
+	if *call.ToolName == ToolPowerShell {
+		var in powershellInput
+		if err := unmarshalToolInput(ToolPowerShell, call.ToolInput, &in); err != nil || in.Command == nil {
+			return "", false
+		}
+		why, _, present := powershellHatch(*in.Command)
+		return why, present
+	}
+	if *call.ToolName != ToolBash {
 		return "", false
 	}
 	var in bashInput
@@ -64,4 +80,21 @@ func override(call payload, event Event) (why string, present bool) {
 		}
 	}
 	return "", false
+}
+
+// powershellOverride is the one PowerShell spelling that arms: the first
+// statement, single-quoted, ended by a semicolon. Anything near it -- double
+// quotes, a doubled quote inside the value, a later statement -- does not
+// arm, so the block stands.
+var powershellOverride = regexp.MustCompile(`^\s*\$env:` + overrideVar + `\s*=\s*'([^']*)'\s*;`)
+
+// powershellHatch reports the reason a PowerShell command gives, and the
+// command after the statement giving it, which is what powershellTargets reads
+// files from.
+func powershellHatch(command string) (why, rest string, present bool) {
+	m := powershellOverride.FindStringSubmatchIndex(command)
+	if m == nil {
+		return "", command, false
+	}
+	return command[m[2]:m[3]], command[m[1]:], true
 }
