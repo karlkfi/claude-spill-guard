@@ -1,0 +1,30 @@
+name: q310-probe
+on:
+  push:
+    branches: [q310-probe-throwaway]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Patterns that match a .lnk link's Git Bash name and not its file name
+        shell: bash
+        run: |
+          set -u
+          go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
+          KEY="$PWD/testdata/corpus/planted/aws-access-key-id.env"
+          HOOKPY=$(cygpath -w "$PWD/probe310/hook.py"); SG="$RUNNER_TEMP/spill-guard.exe"; export PROBE_SHELL="C:\\Program Files\\Git\\bin\\bash.exe"
+          D="$RUNNER_TEMP/q310"; mkdir -p "$D/k/deep"; cp "$KEY" "$D/k/deep/key.txt"; cd "$D"; W=$(cygpath -w "$D")
+          MSYS=winsymlinks:lnk ln -s k/deep LNK
+          MSYS=winsymlinks:lnk ln -s k/deep/key.txt LNKF
+          cmd //c "dir /a"
+          cmds=()
+          for op in '*K/key.txt' 'L?K/key.txt' 'LN[K]/key.txt' '*KF' 'LNK?' '*/key.txt'; do
+            echo "== bash [$op] expands to [$(echo $op)]: $(cat $op 2>&1 | head -c 40 | tr '\n' ' ')"
+            cmds+=("cat $op")
+          done
+          python "$HOOKPY" "$SG" "$W" Bash "${cmds[@]}"
