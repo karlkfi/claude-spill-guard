@@ -219,12 +219,11 @@ func TestAQuotedGlobExpandsWhereBashWouldNot(t *testing.T) {
 
 // globFixture is the tree the bash rows below were taken over: two plain
 // files, a hidden one, a directory with a plain and a hidden file, a hidden
-// directory, and three names that carry a space, a bracket and a `?`.
+// directory, and three names that carry a space, a bracket and a `?`. Windows
+// cannot create the `?` one, so it is left out there and bashSetHere drops it
+// from the sets.
 func globFixture(t *testing.T) string {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the tree holds d/q?.txt, a name Windows cannot create, and the bash sets are taken over it")
-	}
 	// Physical, because a `..` row resolves through the links above it, and
 	// macOS keeps the temp dir under /var -> /private/var.
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -237,11 +236,28 @@ func globFixture(t *testing.T) string {
 		}
 	}
 	for _, f := range []string{"a.txt", "b.txt", ".hidden.txt", "sub/c.md", "sub/.h.md", ".hid/x.md", "sp ace.txt", "x[1].txt", "q?.txt"} {
+		if f == "q?.txt" && runtime.GOOS == "windows" {
+			continue
+		}
 		if err := os.WriteFile(filepath.Join(root, "d", f), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return root
+}
+
+// bashSetHere is a row's bash set over the tree globFixture made on this
+// platform: on Windows, without d/q?.txt, and the row that matches only that
+// file is skipped.
+func bashSetHere(t *testing.T, pattern string, set []string) []string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return set
+	}
+	if pattern == "d/q?.txt" {
+		t.Skip("d/q?.txt is a name Windows cannot create, and this row matches only that file")
+	}
+	return slices.DeleteFunc(slices.Clone(set), func(f string) bool { return strings.HasSuffix(f, "/q?.txt") })
 }
 
 // What `for x in <pattern>; do printf '%s\n' "$x"; done` printed under bash
@@ -304,6 +320,7 @@ func TestTheExpansionAgreesWithBash(t *testing.T) {
 	root := globFixture(t)
 	for _, row := range bashGlobRows {
 		t.Run(row.pattern, func(t *testing.T) {
+			bash := bashSetHere(t, row.pattern, row.bash)
 			got, err := expand(row.pattern, root, false, false, false)
 			if row.refused {
 				if err == nil {
@@ -312,10 +329,10 @@ func TestTheExpansionAgreesWithBash(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("refused: %v; bash gave %q", err, row.bash)
+				t.Fatalf("refused: %v; bash gave %q", err, bash)
 			}
-			want := make([]string, 0, len(row.bash))
-			for _, b := range row.bash {
+			want := make([]string, 0, len(bash))
+			for _, b := range bash {
 				want = append(want, filepath.Clean(b))
 			}
 			have := make([]string, 0, len(got))
@@ -350,6 +367,7 @@ func TestTheExpansionAgreesUnderZsh(t *testing.T) {
 	root := globFixture(t)
 	for _, row := range bashGlobRows {
 		t.Run(row.pattern, func(t *testing.T) {
+			bashSetHere(t, row.pattern, row.bash)
 			bashShell(t)
 			want, wantErr := expand(row.pattern, root, false, false, false)
 			shellNamed(t, "zsh")
