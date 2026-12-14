@@ -310,7 +310,7 @@ func TestPositionInThePipelineDecidesIt(t *testing.T) {
 		"env |\ncut -d= -f1":                        false,
 		// A body is judged inside its substitution, whatever the command it
 		// interrupted does with the words, so `cat <( env ) | cut` is refused
-		// as `echo $( env ) | cut` is (Q290).
+		// as `echo $( env ) | cut` is, an over-fire docs/design/README.md keeps.
 		"{ echo $( env ) | tee /dev/stderr; } | cut -d= -f1":    true,
 		"echo $( env ) | tee /dev/stderr | cut -d= -f1":         true,
 		"echo $(true) $( env ) | tee /dev/stderr | cut -d= -f1": true,
