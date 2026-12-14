@@ -18,11 +18,12 @@ jobs:
           D="$RUNNER_TEMP/lnkattr"; mkdir -p "$D/k/deep"; printf 'MARK_K\n' > "$D/k/deep/key.txt"; cd "$D"; W=$(cygpath -w "$D")
           MSYS=winsymlinks:lnk ln -s k/deep LNK
           powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SC.lnk'); \$s.TargetPath='$W\\k\\deep'; \$s.Save()"
-          cp SC.lnk SCR.lnk; cmd //c "attrib +R $W\\SCR.lnk"
-          cp LNK.lnk LNKW.lnk; cmd //c "attrib -R $W\\LNKW.lnk"
+          cmd //c "copy $W\\SC.lnk $W\\SCR.lnk"; cmd //c "attrib +R $W\\SCR.lnk"
+          cmd //c "copy $W\\LNK.lnk $W\\LNKW.lnk"; cmd //c "attrib -R $W\\LNKW.lnk"
           cmd //c "attrib $W\\*.lnk"
           for X in LNK SC SCR LNKW; do echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/key.txt 2>&1)]"; done
       - name: The junction subtest against physical with Q304's Windows arm removed
+        if: always()
         shell: bash
         run: |
           go test -count=1 -v -run 'TestOnWindowsADotDotAfterAJunctionIsRefused' ./internal/hook > jx.log 2>&1; rc=$?
