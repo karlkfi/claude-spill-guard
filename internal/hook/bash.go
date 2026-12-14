@@ -455,10 +455,13 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					unsettledReader = &readerRefusal{command, err, rewrite, segment.StdoutAway}
 				}
 			}
+			// A reader that prints none of what it reads sends nothing of a
+			// guarded file, whatever is in it (Q298).
+			printsContent := !(isGrep && quiet) && !printsNoContent(tokens)
 			open := func(paths []string) {
 				for _, path := range paths {
 					if seen[path] {
-						if class := guarded[path]; class != "" && lastInPipeline(segments, i) {
+						if class := guarded[path]; class != "" && printsContent && lastInPipeline(segments, i) {
 							stop(&pathRefusal{path, class})
 						}
 						continue
@@ -569,7 +572,7 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 					// keeps its content coverage rather than trading it away.
 					class := guardedClass(path)
 					guarded[path] = class
-					if class != "" && lastInPipeline(segments, i) {
+					if class != "" && printsContent && lastInPipeline(segments, i) {
 						stop(&pathRefusal{path, class})
 						continue
 					}
