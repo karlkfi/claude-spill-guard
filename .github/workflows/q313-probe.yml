@@ -1,0 +1,46 @@
+name: q313-probe
+on:
+  push:
+    branches: [q313-probe-throwaway]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Chains, suffix spellings and wildcards, under Git Bash and the hook
+        shell: bash
+        run: |
+          set -u
+          go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
+          KEY="$PWD/testdata/corpus/planted/aws-access-key-id.env"
+          HOOKPY=$(cygpath -w "$PWD/probe313/hook.py"); SG="$RUNNER_TEMP/spill-guard.exe"
+          mk() { D="$RUNNER_TEMP/c/$1"; mkdir -p "$D/k/deep"; cp "$KEY" "$D/k/deep/key.txt"; printf 'MARK_TOP\n' > "$D/key.txt"; cd "$D"; W=$(cygpath -w "$D"); }
+          run() { local cmds=(); for op in "$@"; do echo "== bash [$op]: $(cat $op 2>&1 | head -c 60 | tr '\n' ' ')"; cmds+=("cat $op"); done; python "$HOOKPY" "$SG" "$W" Bash "${cmds[@]}"; }
+          mk chain
+          MSYS=winsymlinks:sys ln -s k/deep SYS
+          cmd //c "mklink NF SYS"; cmd //c "mklink /d ND SYS"
+          MSYS=winsymlinks:nativestrict ln -s SYS NN
+          MSYS=winsymlinks:nativestrict ln -s k/deep N
+          cmd //c "dir /a"; ls -la
+          run NF/key.txt ND/key.txt NN/key.txt N/key.txt SYS/key.txt
+          mk suffix
+          MSYS=winsymlinks:lnk ln -s k/deep LNK
+          MSYS=winsymlinks:lnk ln -s k/deep/key.txt LNKF
+          cmd //c "dir /a"
+          run LNK.lnk/key.txt LNK/key.txt LNKF.lnk LNKF
+          mk starsys
+          MSYS=winsymlinks:sys ln -s k/deep SYS
+          echo "expands to: $(echo */key.txt)"
+          run '*/key.txt'
+          mk starlnk
+          MSYS=winsymlinks:lnk ln -s k/deep LNK
+          echo "expands to: $(echo */key.txt)"
+          run '*/key.txt'
+          mk syssuffix
+          MSYS=winsymlinks:sys ln -s k/deep/key.txt SYSF
+          echo "expands to: $(echo SYSF*)"
+          run 'SYSF*' SYSF
