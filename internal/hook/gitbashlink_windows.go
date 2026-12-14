@@ -44,22 +44,58 @@ func gitBashLink(path string, glob bool) bool {
 	return false
 }
 
-// linkTarget is what a native link at path names, or path itself. os.Stat
-// alone does not do: a directory link to a file, `mklink /d ND SYS`, did not
-// reach SYS's attributes through it on windows-latest.
+// globThroughGitBashLink reports whether a wild element of pattern matches a
+// link Git Bash follows. filepath.Glob reads SYS as a file and finds LNK only
+// as LNK.lnk, so it never descends through either, and `*/key.txt` matched
+// nothing where Git Bash printed the key (Q310). Git Bash lists that `.lnk` as
+// LNK, so each wild element is also tried with the suffix it hides: `*K`
+// matches LNK and not LNK.lnk. The last element's plain matches are the
+// results globbed already checks.
+func globThroughGitBashLink(pattern string) bool {
+	elems := strings.Split(pattern, `\`)
+	for i, e := range elems {
+		if !isGlob(e) {
+			continue
+		}
+		head := strings.Join(elems[:i+1], `\`)
+		tries := []string{head + ".lnk"}
+		if i < len(elems)-1 {
+			tries = append(tries, head)
+		}
+		for _, try := range tries {
+			matches, _ := filepath.Glob(strings.ReplaceAll(try, "[!", "[^"))
+			for _, m := range matches {
+				hidden := strings.HasPrefix(filepath.Base(m), ".") && !strings.HasPrefix(e, ".")
+				if !hidden && gitBashLink(m, false) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// linkTarget is the file a chain of native links at path ends on, or path
+// itself. os.Stat alone does not do: a directory link to a file, `mklink /d
+// ND SYS`, did not reach SYS's attributes through it on windows-latest, and
+// nor did a second link in front of that one (Q310). Bounded, so that a loop
+// of links ends.
 func linkTarget(path string) string {
-	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
-		return path
+	for range 63 {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+			return path
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
 	}
-	target, err := os.Readlink(path)
-	if err != nil {
-		return path
-	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(path), target)
-	}
-	return target
+	return path
 }
 
 // cygwinShortcut reports whether a `.lnk` carries the read-only attribute,
