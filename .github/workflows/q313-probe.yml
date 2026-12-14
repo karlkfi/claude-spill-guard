@@ -11,20 +11,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Which .lnk Git Bash follows, by attribute
-        shell: bash
-        run: |
-          set -u
-          D="$RUNNER_TEMP/lnkattr"; mkdir -p "$D/k/deep"; printf 'MARK_K\n' > "$D/k/deep/key.txt"; cd "$D"; W=$(cygpath -w "$D")
-          MSYS=winsymlinks:lnk ln -s k/deep LNK
-          powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SC.lnk'); \$s.TargetPath='$W\\k\\deep'; \$s.Save()"
-          cmd //c "copy $W\\SC.lnk $W\\SCR.lnk"; cmd //c "attrib +R $W\\SCR.lnk"
-          cmd //c "copy $W\\LNK.lnk $W\\LNKW.lnk"; cmd //c "attrib -R $W\\LNKW.lnk"
-          cmd //c "attrib $W\\*.lnk"
-          for X in LNK SC SCR LNKW; do echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/key.txt 2>&1)]"; done
       - name: The junction subtest against physical with Q304's Windows arm removed
         if: always()
         shell: bash
         run: |
-          go test -count=1 -v -run 'TestOnWindowsADotDotAfterAJunctionIsRefused' ./internal/hook > jx.log 2>&1; rc=$?
+          if go test -count=1 -v -run 'TestOnWindowsADotDotAfterAJunctionIsRefused' ./internal/hook > jx.log 2>&1; then rc=0; else rc=$?; fi
           grep -E '^(=== RUN|--- |\s+\S+_test.go:|ok|FAIL)' jx.log | cut -c1-300; echo "go test rc=$rc"
