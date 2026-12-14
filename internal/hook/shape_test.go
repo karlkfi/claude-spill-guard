@@ -33,6 +33,7 @@ var (
 		`python3 -c "print(dict(os.environ))"`,
 		`python3 -c 'print(os.environ)'`,
 		`node -e "console.log(process.env)"`,
+		`python3 -c "import os; e=dict(os.environ); print(e)"`,
 	}
 	// Every entry here is a command that names or filters, and none of them
 	// writes the environment where the model reads it.
@@ -54,6 +55,9 @@ var (
 		`python3 -c "print(os.environ.get('PATH'))"`,
 		`node -e "console.log(process.env.PATH)"`,
 		`node -e "console.log(process.env['PATH'])"`,
+		`python3 -c "import os,subprocess; subprocess.run(['true'], env={**os.environ, 'K': '1'})"`,
+		`python3 -c "import os,subprocess; subprocess.run(['true'], env=dict(os.environ, K='1'))"`,
+		"python3 -c \"import os,subprocess\nenv=dict(os.environ); env['K']='1'\nsubprocess.run(['true'], env=env)\"",
 	}
 )
 
@@ -163,6 +167,51 @@ func TestWholeEnvironmentSeparatesTheMapFromOneVariable(t *testing.T) {
 		{"print('nothing here')", false},
 		// One reference either way in the same script: the map still crosses.
 		{"print(os.environ['PATH']);print(os.environ)", true},
+	} {
+		if got := wholeEnvironment(tc.script); got != tc.want {
+			t.Errorf("wholeEnvironment(%q) = %v, want %v", tc.script, got, tc.want)
+		}
+	}
+}
+
+// A copy of os.environ handed to a child as its environment is the careful
+// form (Q295): the first five are the shapes this machine's traffic took, and
+// the rest are a copy that reaches somewhere else, or one this cannot place.
+func TestACopyHandedToAChildIsNotADump(t *testing.T) {
+	for _, tc := range []struct {
+		script string
+		want   bool
+	}{
+		{"p=subprocess.run(cmd,input=d,capture_output=True,text=True,env={**os.environ,'K':ws})", false},
+		{"p=subprocess.run(cmd,cwd=ws,env=dict(os.environ,K=ws))", false},
+		{"env=dict(os.environ); env['K']=os.getcwd()\nr=subprocess.run(cmd, env=env)", false},
+		{"def f():\n    env = dict(os.environ, K=ws)\n    p = subprocess.run(cmd, env=env)\n", false},
+		{"env=dict(os.environ,A=\"4\",B=\"0\")\np=subprocess.Popen(cmd,env=env)", false},
+		{"subprocess.check_output(cmd, env={**os.environ})", false},
+
+		{"e=dict(os.environ)\nprint('n', len(e))", true},
+		{"e=dict(os.environ); print(e)", true},
+		{"env=dict(os.environ); subprocess.run(cmd, env=env); print(env)", true},
+		{"env=dict(os.environ); other=env", true},
+		{"env=dict(os.environ)\nenv=1\nprint(env)", true},
+		{"env=dict(os.environ); subprocess.run(cmd, env=env); print(locals())", true},
+		{"print(dict(env=dict(os.environ)))", true},
+		{"print(env={**os.environ})", true},
+		{"f(env=dict(os.environ))", true},
+		{"subprocess.run(cmd, env={**os.environ, 'K': str(os.environ)})", true},
+		{"x = 1 if a else dict(os.environ)", true},
+		{"self.env = dict(os.environ); print(self.env)", true},
+		{"print('subprocess.run(cmd, env={**os.environ})')", true},
+		{"env = dict(os.environ) # copy\nsubprocess.run(cmd, env=env)", true},
+		// A use inside a string prints the copy as surely as one outside it,
+		// and an f-string nesting its own quote must not hide the next line.
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"env: {e}\")", true},
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"{'\"'}\")\nprint(e)", true},
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"{'\"'}\")\nprint(locals())", true},
+		// The callee as the call spells it: a bare or aliased name can be local.
+		{"def run(env=None): print(env)\nrun(env=dict(os.environ))", true},
+		{"call=lambda env: print(env)\ncall(env={**os.environ})", true},
+		{"sp.check_output(cmd, env={**os.environ})", true},
 	} {
 		if got := wholeEnvironment(tc.script); got != tc.want {
 			t.Errorf("wholeEnvironment(%q) = %v, want %v", tc.script, got, tc.want)

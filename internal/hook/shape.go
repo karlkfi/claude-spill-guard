@@ -365,7 +365,11 @@ var environmentObjects = []string{"os.environ", "process.env"}
 // on the other side of that line and is genuinely careful, so separating them
 // means knowing which methods of two languages' environment objects return
 // values. The accident is `print(os.environ)`.
+//
+// A copy handed to a child process as its environment is declined too, by
+// handedToChild in environ.go (Q295).
 func wholeEnvironment(script string) bool {
+	var py *pyScript
 	for _, object := range environmentObjects {
 		for i := 0; i < len(script); {
 			j := strings.Index(script[i:], object)
@@ -375,7 +379,15 @@ func wholeEnvironment(script string) bool {
 			after := i + j + len(object)
 			rest := strings.TrimLeft(script[after:], " \t")
 			if !strings.HasPrefix(rest, "[") && !strings.HasPrefix(rest, ".") {
-				return true
+				if object != "os.environ" {
+					return true
+				}
+				if py == nil {
+					py = scanPython(script)
+				}
+				if !py.handedToChild(i+j, after) {
+					return true
+				}
 			}
 			i = after
 		}
