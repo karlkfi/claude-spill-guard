@@ -69,17 +69,20 @@ func TestADotDotAfterALinkIsTakenWhereTheLinkLeads(t *testing.T) {
 // What bash meets when the head does not resolve, kept: it opens nothing, so
 // these must not fall back to the cleaned ./key.txt. A dangling link sends
 // nothing and stays silent; a loop is an error nothing here can read past and
-// stays a coverage record, as it is without the `..`.
+// stays a coverage record, as it is without the `..`. On Windows neither can be
+// told from a link Git Bash follows and Go cannot, so both are refused toward
+// the filter, which reads what Git Bash printed (Q304).
 func TestADotDotAfterALinkThatDoesNotResolveOpensWhatBashOpens(t *testing.T) {
 	dir := linkFixture(t)
 	bashShell(t)
 	plant(t, dir, "key.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
 	for _, command := range []string{"cat D/../key.txt", "cat D"} {
 		t.Run(command, func(t *testing.T) {
-			if runtime.GOOS == "windows" && strings.Contains(command, "..") {
-				t.Skip("Win32 cleans `..` before the link, so the open reaches key.txt where Git Bash reads nothing: Q304")
-			}
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if runtime.GOOS == "windows" && strings.Contains(command, "..") {
+				refusedUnsettled(t, code, stdout, stderr)
+				return
+			}
 			if code != 0 || stdout != "" || stderr != "" {
 				t.Errorf("got exit %d, stdout %q, stderr %q, want silence", code, stdout, stderr)
 			}
@@ -91,10 +94,11 @@ func TestADotDotAfterALinkThatDoesNotResolveOpensWhatBashOpens(t *testing.T) {
 	for _, command := range []string{"cat LOOP/../key.txt", "cat LOOP", "cat k/key.txt/",
 		"cat " + dir + "/k/key.txt/", "cat Z/../key.txt/"} {
 		t.Run(command, func(t *testing.T) {
-			if runtime.GOOS == "windows" && command == "cat LOOP/../key.txt" {
-				t.Skip("Win32 cleans `..` before the link, so the open reaches key.txt where Git Bash fails: Q304")
-			}
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if runtime.GOOS == "windows" && command == "cat LOOP/../key.txt" {
+				refusedUnsettled(t, code, stdout, stderr)
+				return
+			}
 			deferred(t, code, stdout, stderr)
 		})
 	}
@@ -108,4 +112,23 @@ func TestADotDotAfterALinkThatDoesNotResolveOpensWhatBashOpens(t *testing.T) {
 			t.Errorf("coverage reason = %q, want it to name the glob", reason)
 		}
 	})
+}
+
+// PowerShell takes `..` as text, through every link: `Get-Content Z\..\key.txt`
+// read .\key.txt on windows-latest where Git Bash reads k/key.txt (Q304). The
+// key is in the file PowerShell reads, so following Z opens the clean one.
+func TestPowerShellTakesADotDotAfterALinkAsText(t *testing.T) {
+	dir := linkFixture(t)
+	plant(t, dir, "key.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
+	plant(t, dir, "k/key.txt", "PORT=3000\n")
+	for _, command := range []string{`Get-Content Z\..\key.txt`, "Get-Content Z/../key.txt"} {
+		t.Run(command, func(t *testing.T) {
+			if runtime.GOOS != "windows" && strings.Contains(command, `\`) {
+				t.Skip("a backslash is a separator only on Windows")
+			}
+			if reason := denyReason(t, powershellCall(t, command, dir)); !strings.Contains(reason, "aws-access-key-id") {
+				t.Errorf("reason = %q, want it to name aws-access-key-id", reason)
+			}
+		})
+	}
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1275,7 +1276,7 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 			return "", errors.New("a file operand is home-relative and there is " +
 				"no home directory to resolve it against")
 		}
-		return physical(home + operand[1:]), nil
+		return physical(home + operand[1:])
 	}
 
 	operand, ok := gitBashPath(operand)
@@ -1289,7 +1290,7 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 		return operand, nil
 	}
 	if filepath.IsAbs(operand) {
-		return physical(operand), nil
+		return physical(operand)
 	}
 	if cwdUnknown {
 		return "", errors.New("a file operand is relative and the command " +
@@ -1300,7 +1301,7 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 		return "", errors.New("a file operand is relative and the payload names " +
 			"no working directory to resolve it against")
 	}
-	return physical(cwd + string(filepath.Separator) + operand), nil
+	return physical(cwd + string(filepath.Separator) + operand)
 }
 
 // physical is the path the kernel opens for an absolute path that has not been
@@ -1314,25 +1315,37 @@ func resolve(operand, cwd string, cwdUnknown bool) (string, error) {
 // the head itself does not resolve, the uncleaned path goes back unchanged and
 // the open meets the same error bash would. A trailing separator is kept for
 // the same reason: `cat file/` opens nothing, and the cleaned `file` would.
-func physical(p string) string {
+//
+// Not on Windows, where the open cleans `..` before it reaches the link, and
+// Git Bash follows links Go reports as missing: an MSYS system-file link, a
+// `.lnk` and a junction all fail EvalSymlinks as not found, as a dangling link
+// does, and Git Bash reads through each (Q304). So there an unresolved head is
+// an operand that does not settle.
+func physical(p string) (string, error) {
 	p = filepath.FromSlash(p)
 	sep := string(filepath.Separator)
 	out := filepath.Clean(p)
 	if i := strings.LastIndex(p+sep, sep+".."+sep); i >= 0 {
 		head := p[:i+3]
-		if _, err := os.Stat(head); err != nil {
-			return p
+		real, err := "", error(nil)
+		if _, err = os.Stat(head); err == nil {
+			real, err = filepath.EvalSymlinks(head)
 		}
-		real, err := filepath.EvalSymlinks(head)
 		if err != nil {
-			return p
+			// A pattern in the head is the glob walker's to refuse, by name.
+			if runtime.GOOS == "windows" && !isGlob(head) {
+				return "", errors.New("a file operand has a `..` after a link " +
+					"or name this cannot follow as Git Bash does, so which file " +
+					"it names is not settled here")
+			}
+			return p, nil
 		}
 		out = filepath.Join(real, p[i+3:])
 	}
 	if strings.HasSuffix(p, sep) && !strings.HasSuffix(out, sep) {
 		out += sep
 	}
-	return out
+	return out, nil
 }
 
 // classifyCd is the port of upstream's classify_cd. It says what a cd-family
