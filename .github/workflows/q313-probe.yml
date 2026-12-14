@@ -17,21 +17,9 @@ jobs:
           set -u
           go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
           KEY="$PWD/testdata/corpus/planted/aws-access-key-id.env"
-          HOOKPY=$(cygpath -w "$PWD/probe313/hook.py"); SG="$RUNNER_TEMP/spill-guard.exe"
+          HOOKPY=$(cygpath -w "$PWD/probe313/hook.py"); SG="$RUNNER_TEMP/spill-guard.exe"; export PROBE_SHELL="C:\\Program Files\\Git\\bin\\bash.exe"; echo "PROBE_SHELL=$PROBE_SHELL"
           mk() { D="$RUNNER_TEMP/c/$1"; mkdir -p "$D/k/deep"; cp "$KEY" "$D/k/deep/key.txt"; printf 'MARK_TOP\n' > "$D/key.txt"; cd "$D"; W=$(cygpath -w "$D"); }
           run() { local cmds=(); for op in "$@"; do echo "== bash [$op]: $(cat $op 2>&1 | head -c 60 | tr '\n' ' ')"; cmds+=("cat $op"); done; python "$HOOKPY" "$SG" "$W" Bash "${cmds[@]}"; }
-          mk chain
-          MSYS=winsymlinks:sys ln -s k/deep SYS
-          cmd //c "mklink NF SYS"; cmd //c "mklink /d ND SYS"
-          MSYS=winsymlinks:nativestrict ln -s SYS NN
-          MSYS=winsymlinks:nativestrict ln -s k/deep N
-          cmd //c "dir /a"; ls -la
-          run NF/key.txt ND/key.txt NN/key.txt N/key.txt SYS/key.txt
-          mk suffix
-          MSYS=winsymlinks:lnk ln -s k/deep LNK
-          MSYS=winsymlinks:lnk ln -s k/deep/key.txt LNKF
-          cmd //c "dir /a"
-          run LNK.lnk/key.txt LNK/key.txt LNKF.lnk LNKF
           mk starsys
           MSYS=winsymlinks:sys ln -s k/deep SYS
           echo "expands to: $(echo */key.txt)"
@@ -44,3 +32,7 @@ jobs:
           MSYS=winsymlinks:sys ln -s k/deep/key.txt SYSF
           echo "expands to: $(echo SYSF*)"
           run 'SYSF*' SYSF
+          mk shortcut
+          powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SC.lnk'); \$s.TargetPath='$W\\k\\deep\\key.txt'; \$s.Save(); \$d=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SCD.lnk'); \$d.TargetPath='$W\\k\\deep'; \$d.Save()"
+          cmd //c "dir /a"
+          run SC.lnk SC SCD.lnk/key.txt SCD/key.txt
