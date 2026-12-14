@@ -1,0 +1,69 @@
+name: q304f-probe
+on:
+  push:
+    branches: [q304-followup-probe-throwaway]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Git Bash links, and the same three made without Git Bash
+        shell: bash
+        run: |
+          set -u
+          go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
+          go build -o "$RUNNER_TEMP/mk.exe" ./probe304f
+          D="$RUNNER_TEMP/q304"; mkdir -p "$D/k/deep"; W=$(cygpath -w "$D"); echo "D=$D W=$W"
+          printf 'MARK_TOP\n' > "$D/key.txt"; printf 'MARK_K\n' > "$D/k/key.txt"
+          ( cd "$D"
+            MSYS=winsymlinks:sys ln -s k/deep SYS
+            MSYS=winsymlinks:lnk ln -s k/deep LNK
+            MSYS=winsymlinks:nativestrict ln -s k/deep N )
+          "$RUNNER_TEMP/mk.exe" "$W"
+          cmd //c "dir /a $W"
+          python -c "import sys; [print(n, open(sys.argv[1]+'\\\\'+n,'rb').read()) for n in ('SYS','SYS2')]" "$W"
+          cmd //c "attrib $W\\SYS" ; cmd //c "attrib $W\\SYS2"
+          ( cd "$D"; for X in SYS LNK N SYS2 LNK2 J2; do echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/../key.txt 2>&1)]"; done )
+          echo "--- hook, key in k/key.txt only"
+          cp testdata/corpus/planted/aws-access-key-id.env "$D/k/key.txt"
+          python probe304f/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" Bash "cat SYS2/../key.txt" "cat LNK2/../key.txt" "cat J2/../key.txt" "cat SYS/../key.txt"
+          printf 'MARK_K\n' > "$D/k/key.txt"
+      - name: Windows PowerShell 5.1 over the links, and a rooted path
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          $D = "$env:RUNNER_TEMP\q304"; Set-Location $D
+          foreach ($x in 'N','J2','SYS','SYS2','LNK','LNK2') {
+            $r = try { (Get-Content "$x\..\key.txt" -ErrorAction Stop | Select-Object -First 1) } catch { "ERR: $($_.Exception.Message)" }
+            Write-Output "== ps51 $x : $r"
+          }
+          $drive = (Get-Location).Drive.Name; Write-Output "drive=$drive"
+          New-Item -ItemType Directory -Force "${drive}:\q304root" | Out-Null
+          Set-Content "${drive}:\q304root\key.txt" "MARK_ROOT"
+          foreach ($p in '\q304root\key.txt', '/q304root/key.txt') {
+            $r = try { Get-Content $p -ErrorAction Stop } catch { "ERR: $($_.Exception.Message)" }
+            Write-Output "== ps51 [$p] : $r"
+          }
+      - name: PowerShell 7 over the rooted path
+        shell: pwsh
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          Set-Location "$env:RUNNER_TEMP\q304"
+          foreach ($p in '\q304root\key.txt', '/q304root/key.txt') {
+            $r = try { Get-Content $p -ErrorAction Stop } catch { "ERR: $($_.Exception.Message)" }
+            Write-Output "== pwsh [$p] : $r"
+          }
+      - name: The hook over a rooted PowerShell path
+        shell: bash
+        run: |
+          D="$RUNNER_TEMP/q304"; W=$(cygpath -w "$D"); drv=${W:0:2}
+          cp testdata/corpus/planted/aws-access-key-id.env "$drv\\q304root\\key.txt"
+          echo "--- no cwd\\q304root"
+          python probe304f/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" PowerShell 'Get-Content \q304root\key.txt' 'Get-Content /q304root/key.txt' "Get-Content $drv\\q304root\\key.txt"
+          mkdir -p "$D/q304root"; printf 'PORT=3000\n' > "$D/q304root/key.txt"
+          echo "--- a clean cwd\\q304root\\key.txt"
+          python probe304f/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" PowerShell 'Get-Content \q304root\key.txt' 'Get-Content /q304root/key.txt'
