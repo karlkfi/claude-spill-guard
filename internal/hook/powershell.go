@@ -266,7 +266,23 @@ func powershellPath(word, cwd string, moved bool) (string, error) {
 		return "", errors.New("a word is relative and a command before it may " +
 			"have changed directory, so which file it names is not settled here")
 	}
-	return resolve(word, cwd, false)
+	// Not resolve, whose `..` follows the link before it as bash does.
+	// PowerShell takes `..` as text: `Get-Content Z\..\key.txt` read
+	// .\key.txt through every link Git Bash follows to another file (Q304).
+	if !filepath.IsAbs(word) {
+		if cwd == "" {
+			return "", errors.New("a word is relative and the payload names no " +
+				"working directory to resolve it against")
+		}
+		word = cwd + string(filepath.Separator) + word
+	}
+	word = filepath.FromSlash(word)
+	out := filepath.Clean(word)
+	// Kept, as resolve keeps it: `key.txt\` names no file.
+	if sep := string(filepath.Separator); strings.HasSuffix(word, sep) && !strings.HasSuffix(out, sep) {
+		out += sep
+	}
+	return out, nil
 }
 
 // A powershellPathRefusal is a pathRefusal whose remedy is written in
