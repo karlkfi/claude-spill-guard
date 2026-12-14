@@ -17,6 +17,11 @@ func TestTheHarnessPathIsWhatClaudeCodeOpenedOnWindows(t *testing.T) {
 		{`\q305b\probe.txt`, onD, `D:\q305b\probe.txt`},
 		{"/cd/q305b/probe.txt", onD, `D:\cd\q305b\probe.txt`},
 		{"/c", onD, `D:\c`},
+		{`\c\q305b\probe.txt`, onD, `D:\c\q305b\probe.txt`},
+		{`\c\q305b\probe.txt`, onC, `C:\c\q305b\probe.txt`},
+		{`\C\q305b\probe.txt`, onD, `D:\C\q305b\probe.txt`},
+		{`/c\q305b\probe.txt`, onD, `D:\c\q305b\probe.txt`},
+		{`/c/q305b\probe.txt`, onD, `C:\q305b\probe.txt`},
 		{"D:q305b/probe.txt", onD, `D:\w\project\q305b\probe.txt`},
 		{"c:q305b/probe.txt", onC, `C:\w\project\q305b\probe.txt`},
 		// What spliced nothing, or needs nothing, is left as written.

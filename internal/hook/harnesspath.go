@@ -34,7 +34,9 @@ func windowsHarnessPath(p, cwd string) string {
 	slashed := strings.ReplaceAll(p, `\`, "/")
 	drive := cwdDrive(cwd)
 	switch {
-	case len(slashed) >= 3 && slashed[0] == '/' && isDriveLetter(slashed[1]) && slashed[2] == '/':
+	// Only `/` on both sides of the letter, as written: `\c\x` and `/c\x`
+	// are rooted on the working directory's drive.
+	case len(p) >= 3 && p[0] == '/' && isDriveLetter(p[1]) && p[2] == '/':
 		return onDrive(slashed[1:2], slashed[2:])
 	case strings.HasPrefix(slashed, "//"):
 		// A UNC path, which carries its own root.
