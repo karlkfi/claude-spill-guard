@@ -238,7 +238,7 @@ Two neighbours stay out, and the reason does not claim them.
 A hard link has no destination to resolve, since `notes.txt` and `.aws/credentials` are then one file under two names, and a bind mount or a macOS firmlink is invisible to the resolve; both are the class's own limit, membership read off a name, rather than something one more resolve would reach.
 
 **A reader that prints none of the file is not refused on its path (Q298).** `grep -c`, `-q`, `-l` and `-L`, `wc`, `cmp` without `-l`, `-b` or `-x`, and `diff -q` print a count, a status or a name, so nothing of a guarded file crosses through them, and the refusal now asks the question the unsettled-reader refusal already asks of a reader.
-The file is still opened and scanned, so a value a shipped rule matches still blocks: an over-fire for a reader that prints none of it, and one every other file already has.
+Such a read now opens the file, which the refusal never did, and scans it like any other, so a value a shipped rule matches blocks on the finding: an over-fire for a reader that prints none of it, and one every other file already has.
 `grep PORT .env`, `grep -o PORT .env` and `diff .env other` are refused as before.
 Re-taken on 2026-12-13 over the 2,681 distinct commands in this machine's transcripts that name a guarded path, through the `main` binary at `5aca294` and then this change: 3 real calls were refused before and 1 after.
 The two that moved are a `grep -c` of `~/.kube/config` and an assignment from `wc -l < kubeconfig`, and the one left is a `grep -o` over `~/.docker/config.json`, which prints what it matches.
