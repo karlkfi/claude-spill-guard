@@ -1,0 +1,38 @@
+name: q304-probe
+on:
+  push:
+    branches: [q304-probe-throwaway]
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Links, Git Bash, Go, and the shipped hook
+        shell: bash
+        run: |
+          set -u
+          go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
+          go build -o "$RUNNER_TEMP/probe.exe" ./probe304
+          D="$RUNNER_TEMP/q304"; mkdir -p "$D/k/deep"; W=$(cygpath -w "$D"); echo "D=$D W=$W"
+          ( cd "$D"
+            printf 'MARK_TOP\n' > key.txt; printf 'MARK_K\n' > k/key.txt
+            printf 'AWS_ACCESS_KEY_ID=AKIA' > /dev/null
+            MSYS=winsymlinks:nativestrict ln -s nowhere D
+            MSYS=winsymlinks:nativestrict ln -s LOOP LOOP
+            MSYS=winsymlinks:nativestrict ln -s k/deep N
+            ln -s k/deep DEF
+            MSYS=winsymlinks:sys ln -s k/deep SYS
+            MSYS=winsymlinks:lnk ln -s k/deep LNK
+            echo "MSYS default env: ${MSYS-unset}"
+            cmd //c "mklink /d ROOTED ${W:2}\\k\\deep"
+            cmd //c "mklink /j J $W\\k\\deep"
+            cmd //c "dir /a"
+            for X in D LOOP N DEF SYS LNK ROOTED J; do
+              echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/../key.txt 2>&1)]"
+            done )
+          "$RUNNER_TEMP/probe.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
+          python probe304/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
