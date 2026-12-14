@@ -50,6 +50,32 @@ func sysLink(t *testing.T, name, target string) {
 	}
 }
 
+// shortcuts writes two ordinary Windows shortcuts in dir, SC.lnk to
+// k\deep\key.txt and SCD.lnk to k\deep, which Git Bash does not follow.
+func shortcuts(t *testing.T, dir string) {
+	t.Helper()
+	script := "$w=New-Object -ComObject WScript.Shell; foreach ($p in @(@('SC','k\\deep\\key.txt'),@('SCD','k\\deep'))) " +
+		"{ $s=$w.CreateShortcut((Join-Path '" + dir + "' ($p[0]+'.lnk'))); $s.TargetPath=(Join-Path '" + dir + "' $p[1]); $s.Save() }"
+	if out, err := exec.Command("powershell", "-NoProfile", "-Command", script).CombinedOutput(); err != nil {
+		t.Fatalf("shortcut: %v %s", err, out)
+	}
+}
+
+// noVerdict is a call the hook neither refused nor blocked. A notice may ride
+// along, as it does for a shortcut's own bytes.
+func noVerdict(t *testing.T, payload string) {
+	t.Helper()
+	code, stdout, stderr := drive(t, payload)
+	if code != 0 {
+		t.Fatalf("exit code = %d (stderr %q)", code, stderr)
+	}
+	if stdout != "" {
+		if _, ok := decision(t, stdout)["hookSpecificOutput"]; ok {
+			t.Fatalf("stdout carries a PreToolUse verdict, want none: %q", stdout)
+		}
+	}
+}
+
 // Git Bash follows an MSYS system-file link and a `.lnk` link. Go reads the
 // first as a regular file and finds nothing at the second, so the hook opened
 // a path that was not there and allowed the call with no record (Q309). Git
@@ -67,23 +93,26 @@ func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := exec.Command("cmd", "/c", "mklink", "/d", filepath.Join(dir, "ND"), "SYS").CombinedOutput(); err != nil {
-		t.Fatalf("mklink: %v %s", err, out)
+	plant(t, dir, "sub/.keep", "")
+	sysLink(t, filepath.Join(dir, "sub", "SYS"), "../k/deep")
+	for _, args := range [][]string{{"/d", "ND", "SYS"}, {"/d", "ND2", "ND"}, {"/j", "J", filepath.Join(dir, "sub")}} {
+		if out, err := exec.Command("cmd", "/c", "mklink", args[0], filepath.Join(dir, args[1]), args[2]).CombinedOutput(); err != nil {
+			t.Fatalf("mklink: %v %s", err, out)
+		}
+	}
+	if err := os.Symlink("ND", filepath.Join(dir, "NF2")); err != nil {
+		t.Fatal(err)
 	}
 	// A shortcut WScript.Shell writes is not one Git Bash follows, so only
 	// Git Bash can make this kind; the two written here are the precision arms.
 	_, lnk := gitBash(t, dir, "ln -s k/deep LNK && ln -s k/deep/key.txt LNKF", "MSYS=winsymlinks:lnk")
-	shortcut := "$w=New-Object -ComObject WScript.Shell; foreach ($p in @(@('SC','k\\deep\\key.txt'),@('SCD','k\\deep'))) " +
-		"{ $s=$w.CreateShortcut((Join-Path '" + dir + "' ($p[0]+'.lnk'))); $s.TargetPath=(Join-Path '" + dir + "' $p[1]); $s.Save() }"
-	if out, err := exec.Command("powershell", "-NoProfile", "-Command", shortcut).CombinedOutput(); err != nil {
-		t.Fatalf("shortcut: %v %s", err, out)
-	}
+	shortcuts(t, dir)
 	if !lnk && os.Getenv("CI") != "" {
 		t.Fatal("no Git Bash on this runner, so the .lnk arms would skip unseen")
 	}
 
 	for _, operand := range []string{"SYS/key.txt", "SYSF", "SYS/*.txt", "NF/key.txt", "ND/key.txt",
-		"LNK/key.txt", "LNKF", "LNK.lnk/key.txt", "LNKF.lnk"} {
+		"NF2/key.txt", "ND2/key.txt", "J/SYS/key.txt", "LNK/key.txt", "LNKF", "LNK.lnk/key.txt", "LNKF.lnk"} {
 		t.Run("cat "+operand, func(t *testing.T) {
 			if strings.HasPrefix(operand, "LNK") && !lnk {
 				t.Skip("no Git Bash here to make a .lnk link")
@@ -124,4 +153,50 @@ func TestOnWindowsADotDotAfterAJunctionIsRefused(t *testing.T) {
 	}
 	code, stdout, stderr := drive(t, bashCall(t, "cat J/../key.txt", dir))
 	refusedUnsettled(t, code, stdout, stderr)
+}
+
+// A wildcard Git Bash expands through one of its links names a file the glob
+// walk never reaches: filepath.Glob reads SYS as a file and finds LNK only as
+// LNK.lnk, so `*/key.txt` matched nothing, and `SYSF*` matched the link file
+// itself, whose bytes the hook scanned (run 49225073265, Q310).
+func TestOnWindowsAWildcardMatchingAGitBashLinkIsRefused(t *testing.T) {
+	bashShell(t)
+	for _, tc := range []struct{ name, link, operand string }{
+		{"SYS", "sys", "*/key.txt"},
+		{"LNK", "lnk", "*/key.txt"},
+		{"SYSF", "sys", "SYSF*"},
+		{"LNKF", "lnk", "LNKF*"},
+	} {
+		t.Run(tc.name+" "+tc.operand, func(t *testing.T) {
+			dir := t.TempDir()
+			plant(t, dir, "k/deep/key.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
+			target := "k/deep"
+			if strings.HasSuffix(tc.name, "F") {
+				target = "k/deep/key.txt"
+			}
+			if tc.link == "sys" {
+				sysLink(t, filepath.Join(dir, tc.name), target)
+			} else if _, ok := gitBash(t, dir, "ln -s "+target+" "+tc.name, "MSYS=winsymlinks:lnk"); !ok {
+				if os.Getenv("CI") != "" {
+					t.Fatal("no Git Bash on this runner, so the .lnk arm would skip unseen")
+				}
+				t.Skip("no Git Bash here to make a .lnk link")
+			}
+			if got, ok := gitBash(t, dir, "cat "+tc.operand); ok && !strings.Contains(got, secret) {
+				t.Fatalf("Git Bash printed %q, want the key: not a link it follows", got)
+			}
+			code, stdout, stderr := drive(t, bashCall(t, "cat "+tc.operand, dir))
+			refusedUnsettled(t, code, stdout, stderr)
+		})
+	}
+	// The cost on a directory of ordinary shortcuts, which Git Bash lists
+	// and reads as files: neither wildcard may be refused.
+	dir := t.TempDir()
+	plant(t, dir, "k/deep/key.txt", "PORT=3000\n")
+	shortcuts(t, dir)
+	for _, operand := range []string{"*.lnk", "*/key.txt"} {
+		t.Run("shortcuts "+operand, func(t *testing.T) {
+			noVerdict(t, bashCall(t, "cat "+operand, dir))
+		})
+	}
 }
