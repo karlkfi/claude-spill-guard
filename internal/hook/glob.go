@@ -203,6 +203,11 @@ func globbed(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if globThroughGitBashLink(path) || slices.ContainsFunc(files, func(f string) bool {
+		return gitBashLink(f, false)
+	}) {
+		return nil, errGitBashLink
+	}
 	// bash passes an unmatched pattern through as the literal word, and a
 	// filename can carry a glob character: `app/[id]/page.tsx` is a Next.js
 	// route, and filepath.Glob reads its `[id]` as a class that matches

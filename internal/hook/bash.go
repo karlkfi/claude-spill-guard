@@ -618,7 +618,11 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 						later = append(later, func() {
 							heard.globbing()
 							files, err := globbed(path)
-							if err != nil {
+							switch {
+							case errors.Is(err, errGitBashLink):
+								unsettled(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
+								return
+							case err != nil:
 								record(unresolved{named, fmt.Errorf("in the %q here, %w", command, err)})
 								return
 							}
