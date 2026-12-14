@@ -42,3 +42,12 @@ jobs:
           printf 'MARK_TOP\n' > "$D/key.txt"; cp testdata/corpus/planted/aws-access-key-id.env "$D/k/key.txt"
           ( cd "$D"; for X in D LOOP N DEF SYS LNK ROOTED J; do echo "== bashB $X: $(cat $X/../key.txt 2>&1 | head -c 40)"; done )
           python probe304/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
+      - name: PowerShell over the same links
+        shell: pwsh
+        run: |
+          $D = "$env:RUNNER_TEMP\q304"
+          Set-Location $D
+          foreach ($x in 'D','LOOP','N','DEF','SYS','LNK','ROOTED','J') {
+            $r = try { (Get-Content "$x\..\key.txt" -ErrorAction Stop | Select-Object -First 1).Substring(0,20) } catch { "ERR: $($_.Exception.Message)" }
+            Write-Output "== pwsh $x : $r"
+          }
