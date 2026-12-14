@@ -30,17 +30,36 @@ func gitBashLink(path string, glob bool) bool {
 			return false
 		}
 		at += `\` + e
-		info, err := os.Stat(at)
+		real := linkTarget(at)
+		info, err := os.Stat(real)
 		switch {
 		case err != nil:
 			info, err := os.Stat(at + ".lnk")
 			return err == nil && cygwinShortcut(info)
 		case info.Mode().IsRegular():
-			return strings.EqualFold(filepath.Ext(e), ".lnk") && cygwinShortcut(info) ||
-				cygwinLink(at, info)
+			return strings.EqualFold(filepath.Ext(real), ".lnk") && cygwinShortcut(info) ||
+				cygwinLink(real, info)
 		}
 	}
 	return false
+}
+
+// linkTarget is what a native link at path names, or path itself. os.Stat
+// alone does not do: a directory link to a file, `mklink /d ND SYS`, did not
+// reach SYS's attributes through it on windows-latest.
+func linkTarget(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
+		return path
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return path
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	return target
 }
 
 // cygwinShortcut reports whether a `.lnk` carries the read-only attribute,
