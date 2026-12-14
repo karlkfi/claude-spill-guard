@@ -44,21 +44,31 @@ func gitBashLink(path string, glob bool) bool {
 	return false
 }
 
-// globThroughGitBashLink reports whether a wild element of pattern short of
-// the last matches a link Git Bash follows. filepath.Glob reads SYS as a file
-// and finds LNK only as LNK.lnk, so it never descends through either, and
-// `*/key.txt` matched nothing where Git Bash printed the key (Q310).
+// globThroughGitBashLink reports whether a wild element of pattern matches a
+// link Git Bash follows. filepath.Glob reads SYS as a file and finds LNK only
+// as LNK.lnk, so it never descends through either, and `*/key.txt` matched
+// nothing where Git Bash printed the key (Q310). Git Bash lists that `.lnk` as
+// LNK, so each wild element is also tried with the suffix it hides: `*K`
+// matches LNK and not LNK.lnk. The last element's plain matches are the
+// results globbed already checks.
 func globThroughGitBashLink(pattern string) bool {
 	elems := strings.Split(pattern, `\`)
-	for i := 0; i < len(elems)-1; i++ {
-		if !isGlob(elems[i]) {
+	for i, e := range elems {
+		if !isGlob(e) {
 			continue
 		}
-		matches, _ := filepath.Glob(strings.ReplaceAll(strings.Join(elems[:i+1], `\`), "[!", "[^"))
-		for _, m := range matches {
-			hidden := strings.HasPrefix(filepath.Base(m), ".") && !strings.HasPrefix(elems[i], ".")
-			if !hidden && gitBashLink(m, false) {
-				return true
+		head := strings.Join(elems[:i+1], `\`)
+		tries := []string{head + ".lnk"}
+		if i < len(elems)-1 {
+			tries = append(tries, head)
+		}
+		for _, try := range tries {
+			matches, _ := filepath.Glob(strings.ReplaceAll(try, "[!", "[^"))
+			for _, m := range matches {
+				hidden := strings.HasPrefix(filepath.Base(m), ".") && !strings.HasPrefix(e, ".")
+				if !hidden && gitBashLink(m, false) {
+					return true
+				}
 			}
 		}
 	}
