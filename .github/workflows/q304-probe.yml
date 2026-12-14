@@ -56,6 +56,6 @@ jobs:
           $D = "$env:RUNNER_TEMP\q304"
           Set-Location $D
           foreach ($x in 'D','LOOP','N','DEF','SYS','LNK','ROOTED','J') {
-            $r = try { (Get-Content "$x\..\key.txt" -ErrorAction Stop | Select-Object -First 1).Substring(0,20) } catch { "ERR: $($_.Exception.Message)" }
+            $r = try { $l = (Get-Content "$x\..\key.txt" -ErrorAction Stop | Select-Object -First 1); $l.Substring(0, [Math]::Min(20, $l.Length)) } catch { "ERR: $($_.Exception.Message)" }
             Write-Output "== pwsh $x : $r"
           }
