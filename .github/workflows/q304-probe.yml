@@ -59,3 +59,14 @@ jobs:
             $r = try { $l = (Get-Content "$x\..\key.txt" -ErrorAction Stop | Select-Object -First 1); $l.Substring(0, [Math]::Min(20, $l.Length)) } catch { "ERR: $($_.Exception.Message)" }
             Write-Output "== pwsh $x : $r"
           }
+  linux-pwsh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: PowerShell 7 on Linux over a link before ..
+        shell: bash
+        run: |
+          D="$RUNNER_TEMP/q304"; mkdir -p "$D/k/deep"; cd "$D"
+          printf 'MARK_TOP\n' > key.txt; printf 'MARK_K\n' > k/key.txt
+          ln -s k/deep Z; ln -s nowhere D
+          echo "bash Z: $(cat Z/../key.txt 2>&1)"
+          pwsh -NoProfile -Command 'Set-Location $env:RUNNER_TEMP/q304; foreach ($x in "Z","D") { $r = try { Get-Content "$x/../key.txt" -ErrorAction Stop } catch { "ERR: $($_.Exception.Message)" }; Write-Output "== pwsh-linux $x : $r" }'
