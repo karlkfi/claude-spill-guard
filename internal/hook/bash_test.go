@@ -1947,40 +1947,41 @@ func TestAnOperandFromALiteralAssignmentIsResolved(t *testing.T) {
 // before it.
 func TestAnAssignmentThePortCannotTrustLeavesTheOperandUnresolved(t *testing.T) {
 	dir, name := planted(t)
+	slashed := filepath.ToSlash(dir)
 	for _, tc := range []struct{ name, command string }{
 		{"never assigned", "cat $SP/" + name},
 		{"a substitution value", "SP=$(mktemp -d); cat $SP/" + name},
 		{"a variable value", "SP=$HOME/x; cat $SP/" + name},
-		{"a value with a space", "SP='" + dir + " x'; cat $SP/" + name},
-		{"a glob value", "SP=" + dir + "*; cat $SP/" + name},
-		{"assigned in a subshell", "(SP=" + dir + "); cat $SP/" + name},
-		{"assigned in a pipeline stage", "SP=" + dir + " | cat $SP/" + name},
-		{"assigned in a |& pipeline stage", "true |& SP=" + dir + "; cat $SP/" + name},
-		{"assigned in the background", "SP=" + dir + " & cat $SP/" + name},
-		{"a prefix on the reader", "SP=" + dir + " cat $SP/" + name},
-		{"reached through && after a command, in the next statement", "true && SP=" + dir + "; cat $SP/" + name},
-		{"reached through ||", "false || SP=" + dir + "; cat $SP/" + name},
-		{"tentative, then a ||", "false && SP=" + dir + " || cat $SP/" + name},
-		{"rewritten by read", "SP=" + dir + "; read -r SP; cat $SP/" + name},
-		{"rewritten by eval", "SP=" + dir + "; eval x=1; cat $SP/" + name},
-		{"reassigned to a substitution", "SP=" + dir + "; SP=$(pwd); cat $SP/" + name},
-		{"appended to", "SP=" + dir + "; SP+=/x; cat $SP/" + name},
-		{"after an IFS change", "SP=" + dir + "; IFS=/; cat $SP/" + name},
-		{"an expansion operator", "SP=" + dir + "; cat ${SP%/}/" + name},
+		{"a value with a space", "SP='" + slashed + " x'; cat $SP/" + name},
+		{"a glob value", "SP=" + slashed + "*; cat $SP/" + name},
+		{"assigned in a subshell", "(SP=" + slashed + "); cat $SP/" + name},
+		{"assigned in a pipeline stage", "SP=" + slashed + " | cat $SP/" + name},
+		{"assigned in a |& pipeline stage", "true |& SP=" + slashed + "; cat $SP/" + name},
+		{"assigned in the background", "SP=" + slashed + " & cat $SP/" + name},
+		{"a prefix on the reader", "SP=" + slashed + " cat $SP/" + name},
+		{"reached through && after a command, in the next statement", "true && SP=" + slashed + "; cat $SP/" + name},
+		{"reached through ||", "false || SP=" + slashed + "; cat $SP/" + name},
+		{"tentative, then a ||", "false && SP=" + slashed + " || cat $SP/" + name},
+		{"rewritten by read", "SP=" + slashed + "; read -r SP; cat $SP/" + name},
+		{"rewritten by eval", "SP=" + slashed + "; eval x=1; cat $SP/" + name},
+		{"reassigned to a substitution", "SP=" + slashed + "; SP=$(pwd); cat $SP/" + name},
+		{"appended to", "SP=" + slashed + "; SP+=/x; cat $SP/" + name},
+		{"after an IFS change", "SP=" + slashed + "; IFS=/; cat $SP/" + name},
+		{"an expansion operator", "SP=" + slashed + "; cat ${SP%/}/" + name},
 		// A queued body reads the map its own position was reached with, so
 		// an assignment written AFTER it is one bash had not run when it
 		// expanded the body. The direction that must stay unresolved, and the
 		// one an end-of-string map gets wrong: this is Q165's defect inverted.
-		{"assigned after a queued backtick body", "echo `cat $SP/" + name + "`; SP=" + dir},
-		{"assigned after a queued quoted body", "echo \"$(cat $SP/" + name + ")\"; SP=" + dir},
+		{"assigned after a queued backtick body", "echo `cat $SP/" + name + "`; SP=" + slashed},
+		{"assigned after a queued quoted body", "echo \"$(cat $SP/" + name + ")\"; SP=" + slashed},
 		// A substitution runs in a subshell, so an assignment inside one does
 		// not reach the parent -- driven on 5.3.15, `echo "$(SP2=/leak)"`
 		// leaves SP2 unset. The seeded map must not learn it either. It holds
 		// because marking replaces the body with a bare word, so this segment
 		// is an `echo` command and never an assignment group; nothing else
 		// asserts that, and the seed is what made it load-bearing.
-		{"assigned inside a substitution", "echo $(SP=" + dir + "); cat $SP/" + name},
-		{"assigned inside a backtick substitution", "echo `SP=" + dir + "`; cat $SP/" + name},
+		{"assigned inside a substitution", "echo $(SP=" + slashed + "); cat $SP/" + name},
+		{"assigned inside a backtick substitution", "echo `SP=" + slashed + "`; cat $SP/" + name},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, tc.command, t.TempDir()))
@@ -2002,10 +2003,11 @@ func TestAnAssignmentThePortCannotTrustLeavesTheOperandUnresolved(t *testing.T) 
 // and not the resolver having stopped reading assignments.
 func TestAQuotedAssignmentDoesNotResolve(t *testing.T) {
 	dir, name := planted(t)
+	slashed := filepath.ToSlash(dir)
 	for _, command := range []string{
-		"'SP=" + dir + "'; cat $SP/" + name,
-		"\"SP=" + dir + "\"; cat $SP/" + name,
-		"SP\\=" + dir + "; cat $SP/" + name,
+		"'SP=" + slashed + "'; cat $SP/" + name,
+		"\"SP=" + slashed + "\"; cat $SP/" + name,
+		"SP\\=" + slashed + "; cat $SP/" + name,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, t.TempDir()))
@@ -2015,13 +2017,15 @@ func TestAQuotedAssignmentDoesNotResolve(t *testing.T) {
 		})
 	}
 	t.Run("the unquoted control still resolves", func(t *testing.T) {
-		command := "SP=" + dir + "; cat $SP/" + name
+		command := "SP=" + slashed + "; cat $SP/" + name
 		code, stdout, stderr := drive(t, bashCall(t, command, t.TempDir()))
 		if code != 0 {
 			t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
 		}
-		if reason := reasonOf(t, stdout); !strings.Contains(reason, name) {
-			t.Errorf("reason = %q, want the resolved file named", reason)
+		// The rule and not the name: a refusal toward the filter quotes the
+		// command, so it names the file whether or not $SP resolved.
+		if reason := reasonOf(t, stdout); !strings.Contains(reason, "aws-access-key-id") {
+			t.Errorf("reason = %q, want the finding in the file the variable names", reason)
 		}
 	})
 }
