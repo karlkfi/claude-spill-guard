@@ -2240,6 +2240,8 @@ Until Q282 the operand was joined with `filepath.Join`, which cleaned the `..` f
 `physical` in `internal/hook/bash.go` resolves everything through the last `..` and leaves the rest to the open, so a link at the end keeps the answer it had: a dangling one sends nothing and stays silent, and a loop stays a coverage record.
 Where the head itself does not resolve -- a dangling link, a loop, a file where a directory should be -- the uncleaned path goes to the open, which meets the error bash meets, and any error but a missing file is recorded.
 Before, `cat D/../key.txt` with `D` dangling scanned `./key.txt`, which bash never opens.
+Not on Windows, where the open cleans `..` before it reaches the link, and where Git Bash follows an MSYS system-file link, a `.lnk` and a junction that Go reports as missing exactly as it reports a dangling link: there an unresolved head is an operand that does not settle, and a reader's is refused toward the filter (Q304).
+PowerShell takes `..` as text, through every link, on Windows and under `pwsh` on Linux alike, so a `PowerShell` word is cleaned rather than resolved.
 A glob before the `..` has no path to resolve and stays refused, as the expansion table has it.
 The prompt's `@` tokens and the `Grep` tool's `path` are still joined lexically, because the harness resolves those rather than the kernel, and neither has been driven.
 
