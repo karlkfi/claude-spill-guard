@@ -183,6 +183,14 @@ Widening to catch them costs the precision above — every option this learns to
 The accident is the bare one.
 Under-firing on a deliberate spelling is a stated limitation; firing on `env | cut -d= -f1` would be a defect.
 
+**A copy of `os.environ` handed to a child process is the careful form too, and is not refused (Q295).** The child sees what it would inherit with no `env=` at all, so the copy writes nothing a bare `subprocess.run(cmd)` would not.
+Two spellings are declined: the copy as the `env=` of a subprocess call, `subprocess.run(cmd, env={**os.environ, "K": v})` or `env=dict(os.environ, K=v)`, and the copy bound to a name whose every other use is an item assignment or the `env=` of such a call, as in `env = dict(os.environ); env["K"] = v; subprocess.run(cmd, env=env)`.
+A subprocess call is one whose callee ends in `run`, `Popen`, `call`, `check_call`, `check_output` or one of asyncio's two `create_subprocess_` functions, and the check is on the call around the copy, so `print(dict(env=dict(os.environ)))` is still refused.
+A name is followed only through the script's own text, so `e = dict(os.environ); print(len(e))` stays refused, and so does a bound copy beside `locals`, `globals`, `vars`, `eval`, `exec`, `compile`, `getattr`, `__dict__`, `modules` or `inspect`, any of which can reach the name without spelling it.
+`internal/hook/environ.go` carries it, and it reads strings, comments and brackets and nothing else of Python, so a shape it cannot place fires as before.
+Re-taken on 2026-12-13 over every distinct `Bash` command in this machine's transcripts naming `os.environ` or `process.env`, 1,129 of 300,885, through the `main` binary at `5aca294` and then this change: 17 real calls were refused before and 1 after.
+The one left binds `e=dict(os.environ)` and then prints `len(e)`, a use this cannot tell from printing `e` and so refuses.
+
 **Not `updatedInput`.** `PreToolUse` accepts it alongside the decision, so the hook could rewrite `env` into `env | cut -d= -f1` and allow it silently.
 Refuse that.
 Every measurement in this document was taken by driving a real hook and reading what reached a transcript, so the record saying what ran is what the whole verification posture rests on.
