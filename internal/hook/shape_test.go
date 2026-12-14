@@ -207,6 +207,7 @@ func TestACopyHandedToAChildIsNotADump(t *testing.T) {
 		// and an f-string nesting its own quote must not hide the next line.
 		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"env: {e}\")", true},
 		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"{'\"'}\")\nprint(e)", true},
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"{'\"'}\")\nprint(locals())", true},
 		// The callee as the call spells it: a bare or aliased name can be local.
 		{"def run(env=None): print(env)\nrun(env=dict(os.environ))", true},
 		{"call=lambda env: print(env)\ncall(env={**os.environ})", true},

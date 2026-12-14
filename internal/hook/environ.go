@@ -164,6 +164,7 @@ func (p *pyScript) handedToChild(start, end int) bool {
 
 // reflectiveReads reach a bound name without spelling it, so a copy behind one
 // can be printed by `print(locals())` with no use of the name to see.
+// Matched in strings too, for the reason a use of the name is.
 var reflectiveReads = []string{"locals", "globals", "vars", "eval", "exec", "compile",
 	"getattr", "__dict__", "modules", "inspect"}
 
@@ -176,7 +177,7 @@ func (p *pyScript) reflects() bool {
 			}
 			at, end := i+j, i+j+len(word)
 			i = end
-			if p.code[at] && (at == 0 || !isIdent(p.text[at-1])) && (end == len(p.text) || !isIdent(p.text[end])) {
+			if (at == 0 || !isIdent(p.text[at-1])) && (end == len(p.text) || !isIdent(p.text[end])) {
 				return true
 			}
 		}
