@@ -166,6 +166,13 @@ func TestOnWindowsAWildcardMatchingAGitBashLinkIsRefused(t *testing.T) {
 		{"LNK", "lnk", "*/key.txt"},
 		{"SYSF", "sys", "SYSF*"},
 		{"LNKF", "lnk", "LNKF*"},
+		// Git Bash lists LNK.lnk as LNK, and these match only that name:
+		// each expanded to the link and printed the key in run 49247734308.
+		{"LNK", "lnk", "*K/key.txt"},
+		{"LNK", "lnk", "L?K/key.txt"},
+		{"LNK", "lnk", "LN[K]/key.txt"},
+		{"LNKF", "lnk", "*KF"},
+		{"LNKF", "lnk", "LNK?"},
 	} {
 		t.Run(tc.name+" "+tc.operand, func(t *testing.T) {
 			dir := t.TempDir()
