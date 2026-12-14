@@ -408,7 +408,7 @@ func TestAnOverrideDowngradesAGuardedPathRefusal(t *testing.T) {
 // the same test, and the filtered form keeps the same standing.
 func TestAnInputRedirectOfAGuardedPathIsRefused(t *testing.T) {
 	dir, name := dotenv(t)
-	for _, command := range []string{"cat < " + name, "cat <" + name, "wc -l < " + name} {
+	for _, command := range []string{"cat < " + name, "cat <" + name, "sort < " + name} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))
 			if code != 0 {
@@ -428,6 +428,55 @@ func TestAnInputRedirectOfAGuardedPathIsRefused(t *testing.T) {
 			t.Errorf("the filtered form was not allowed: %q", stdout)
 		}
 	})
+}
+
+// A reader that prints none of the file is not refused on its path, since
+// nothing of the file crosses (Q298). The file is still opened and scanned.
+func TestAReadThatPrintsNoneOfAGuardedPathIsNotRefused(t *testing.T) {
+	dir, name := dotenv(t)
+	for command, wantRefused := range map[string]bool{
+		"grep -c PORT " + name:                                 false,
+		"grep -q PORT " + name:                                 false,
+		"grep -l PORT " + name:                                 false,
+		"grep -L PORT " + name:                                 false,
+		"grep --count PORT " + name:                            false,
+		"wc -l " + name:                                        false,
+		"wc -l < " + name:                                      false,
+		"n=$(wc -l < " + name + ")":                            false,
+		"diff -q " + name + " /dev/null":                       false,
+		"cat " + name + " | cut -d= -f1; grep -c PORT " + name: false,
+
+		"grep PORT " + name:                      true,
+		"grep -o PORT " + name:                   true,
+		"grep -c -o PORT " + name + " " + name:   false,
+		"grep -n PORT " + name:                   true,
+		"grep --colour PORT " + name:             true,
+		"diff " + name + " /dev/null":            true,
+		"grep -c PORT " + name + "; cat " + name: true,
+		// GNU wc quotes each name in a list it cannot open, and cmp's
+		// content-printing options are read as getopt_long reads them.
+		"wc --files0-from=" + name:             true,
+		"wc --files0=" + name:                  true,
+		"wc --fi=" + name:                      true,
+		"wc --files0-from=- < " + name:         true,
+		"cmp --verb " + name + " /dev/null":    true,
+		"cmp --print-b " + name + " /dev/null": true,
+		"cmp " + name + " /dev/null":           false,
+		"diff --bri " + name + " /dev/null":    false,
+	} {
+		t.Run(command, func(t *testing.T) {
+			code, stdout, stderr := drive(t, bashCall(t, command, dir))
+			if code != 0 {
+				t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr)
+			}
+			if refused := strings.Contains(stdout, "a dotenv file"); refused != wantRefused {
+				t.Errorf("refused = %v, want %v (stdout: %q)", refused, wantRefused, stdout)
+			}
+			if !wantRefused && stdout != "" {
+				t.Errorf("stdout = %q, want nothing", stdout)
+			}
+		})
+	}
 }
 
 // A guarded path reached through a variable the same string assigned. Before
