@@ -35,4 +35,10 @@ jobs:
               echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/../key.txt 2>&1)]"
             done )
           "$RUNNER_TEMP/probe.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
+          echo "--- pass A: key in the cleaned ./key.txt only"
+          cp testdata/corpus/planted/aws-access-key-id.env "$D/key.txt"
+          python probe304/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
+          echo "--- pass B: key in k/key.txt only, where a followed link leads"
+          printf 'MARK_TOP\n' > "$D/key.txt"; cp testdata/corpus/planted/aws-access-key-id.env "$D/k/key.txt"
+          ( cd "$D"; for X in D LOOP N DEF SYS LNK ROOTED J; do echo "== bashB $X: $(cat $X/../key.txt 2>&1 | head -c 40)"; done )
           python probe304/hook.py "$RUNNER_TEMP/spill-guard.exe" "$W" D LOOP N DEF SYS LNK ROOTED J
