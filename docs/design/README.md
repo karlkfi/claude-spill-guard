@@ -167,7 +167,8 @@ On 2026-12-13 every distinct `Bash` command in this machine's transcripts was re
 Of those, 1,098 hold a command substitution, a process substitution or a backtick opening on a dump command, an interpreter or a reader, and also name a guarded path, an environment object or a bare dump in a substitution.
 Of the 1,098, 3 were refused as a dump or a guarded read, and none of the 3 is this shape: each is a `python3 -c` script that hands `{**os.environ, …}` to a subprocess.
 So the count is 0, against planted `echo $(env) | cut -d= -f1` and `echo $( cat .env ) | cut -d= -f1` that the same replay refused.
-Out of that count: a guarded file that no longer exists, since the refusal reads the filesystem the replay ran against; a guarded path reached through a variable; and other machines.
+Out of that count: a guarded file that no longer exists, since the refusal reads the filesystem the replay ran against; a guarded path reached through a variable; a reader or dump command the prefilter does not list, such as `sudo cat` or `xxd`; and other machines.
+The PR's reviewer closed the third gap with an unfiltered replay of all 67,905 substitution-bearing commands: 13 were refused, and the one real call among them that cleared with its bodies removed was an assignment from `wc -l < kubeconfig`, which is Q298's class rather than this one.
 Re-taken on 2026-12-07 over the 287,757 distinct `Bash` commands in this machine's transcripts, 23 of them unsegmentable, the refused set was byte-identical before and after: 17 dumps and 340 reads of a guarded path read as the last stage, while planted group shapes moved both ways.
 A stage whose own program writes elsewhere is not read, so `env | sed 'w /dev/stderr' | cut -d= -f1` is still allowed.
 That is an under-fire, and it is kept: the pass-through list the grep filter uses would refuse `env | grep … | sed 's/=.*/=<set>/' | sort`, which is the careful form.
