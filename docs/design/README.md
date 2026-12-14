@@ -1921,7 +1921,20 @@ Of 252 real records, 93 sent the reader's output to the model with no filter aft
 | `cat "$F" > out.txt`, `cat "$F" \| sort > out.txt`, `cat "$F" \| sort > /dev/null; echo ok` | defers: nothing reaches the model |
 | `cat "$F" \| sort > out.txt; cat out.txt`, `cat "$F" > out.txt && cat out.txt` | denied: the later `cat` is resolved before the file exists, so it is never scanned, and any command after the pipeline counts as one that may read it |
 | `cat "$F" \| tee /dev/stderr \| sort > out.txt`, `{ cat "$F"; } \| sort > out.txt` | denied: a copy reaches stderr, and a grouped reader is not followed to the last stage |
-| `x=$(cat "$F")` | denied: the value can be printed later, and whether it is is not read here (Q301) |
+| `x=$(cat "$F")`, `x=$(cat "$F"); echo ok` | denied: the value can be printed later, and whether it is is not read here |
+
+**An assignment's substitution stays refused, and that is a count rather than a default.** The assignment prints nothing, so `x=$(cat "$F"); echo ok` costs a turn that scans nothing.
+Exempting it is safe only while nothing later reads `x`, and driven on bash 5.3.15 a later `$x` is one route of eight: `${!n}` with `n=x`, a nameref, a function defined earlier in the string, `set`, `declare -p`, `set -a` and then `env`, and a name the parent process exported each print the file too, and the last of those is in no string at all.
+Q301 counted what an exemption would buy before writing one.
+On 2026-12-13 every distinct `Bash` command in this machine's transcripts was replayed through the `main` binary at `9fc9c38`: 299,376 distinct commands from 318,072 calls in 3,824 transcripts.
+14,439 hold a `NAME=$(` or `NAME="$(` anywhere, and 647 of those were refused as an unsettled reader.
+Piping every such substitution's body into the filter cleared the refusal on 67.
+46 of the 67 are assignments in command position, and every one expands the name later in the string, so the rule the row proposed would keep it refused.
+The other 21 are not assignments: an argument word such as `echo "n=$(cat f)"` or `gh api -f "text=$(cat notes.md)"`, or text inside a heredoc.
+5 more could not be rewritten by the replay's paren matcher, and none of them is an assignment in command position.
+So the count is 0, against a planted `x=$(cat "$F"); echo ok` that the same replay cleared and classified as exemptable.
+That rewrite filters only the last pipeline of a list, so a body such as `x=$(cat "$F" 2>/dev/null || echo none)` could not clear under it; the PR's reviewer swept that class separately, 202 list bodies whose name never appears later, and none of the 6 refused among them cleared with the body replaced by `true`.
+Out of that count: a backtick substitution, which the walk does not reach; `read` and `mapfile` from a process substitution; and whatever the replay resolved differently from the original call, since it ran against today's filesystem and a working directory that no longer exists was replaced by the replay's own.
 
 **`pipefail` keeps every reader's exit status**, so status is no reason to exempt one.
 Driven 2026-11-01 with bash 5.3.15 and the v0.6.0 filter, `set -o pipefail; <c> | spill-guard filter` exits as `<c>` alone does for `diff a b` (1), `diff a a` (0), `cmp a b` (1), `cmp -s a b` (1) and `diff -q a b` (1).
