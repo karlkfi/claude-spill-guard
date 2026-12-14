@@ -91,8 +91,7 @@ func follows(tokens []string) bool {
 
 // hasFlag reports whether tokens carry one of the short letters in want, in a
 // cluster read up to the first letter in valued, or one of the long options,
-// spelled whole or with an `=` value. An abbreviated long option is not
-// recognised, which reads the call as carrying no such flag.
+// spelled whole, abbreviated as getopt_long accepts, or with an `=` value.
 func hasFlag(tokens []string, want, valued string, long ...string) bool {
 	for i := 1; i < len(tokens); i++ {
 		tok := tokens[i]
@@ -102,7 +101,7 @@ func hasFlag(tokens []string, want, valued string, long ...string) bool {
 		if strings.HasPrefix(tok, "--") {
 			key, _, _ := strings.Cut(tok, "=")
 			for _, l := range long {
-				if key == l {
+				if len(key) > 2 && strings.HasPrefix(l, key) {
 					return true
 				}
 			}

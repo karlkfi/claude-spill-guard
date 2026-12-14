@@ -453,6 +453,16 @@ func TestAReadThatPrintsNoneOfAGuardedPathIsNotRefused(t *testing.T) {
 		"grep --colour PORT " + name:             true,
 		"diff " + name + " /dev/null":            true,
 		"grep -c PORT " + name + "; cat " + name: true,
+		// GNU wc quotes each name in a list it cannot open, and cmp's
+		// content-printing options are read as getopt_long reads them.
+		"wc --files0-from=" + name:             true,
+		"wc --files0=" + name:                  true,
+		"wc --fi=" + name:                      true,
+		"wc --files0-from=- < " + name:         true,
+		"cmp --verb " + name + " /dev/null":    true,
+		"cmp --print-b " + name + " /dev/null": true,
+		"cmp " + name + " /dev/null":           false,
+		"diff --bri " + name + " /dev/null":    false,
 	} {
 		t.Run(command, func(t *testing.T) {
 			code, stdout, stderr := drive(t, bashCall(t, command, dir))

@@ -408,10 +408,11 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 			// so its contents cross. The other operands are not, because GNU
 			// `wc` and `sort` refuse one beside the flag and BSD `sort` ignores
 			// it.
-			if flags := readers.Indirect(tokens); len(flags) > 0 {
+			indirect := readers.Indirect(tokens)
+			if len(indirect) > 0 {
 				record(fmt.Errorf("a file operand is named indirectly "+
 					"through %q, so which files this command would read is not "+
-					"settled here", strings.Join(flags, ", ")))
+					"settled here", strings.Join(indirect, ", ")))
 				lists := readers.IndirectLists(tokens)
 				operands = append(lists, inputs...)
 				fileOperands = len(lists)
@@ -456,8 +457,9 @@ func bashTargets(command, cwd string, heard *reach) ([]target, error) {
 				}
 			}
 			// A reader that prints none of what it reads sends nothing of a
-			// guarded file, whatever is in it (Q298).
-			printsContent := !(isGrep && quiet) && !printsNoContent(tokens)
+			// guarded file, whatever is in it (Q298) -- unless the file is a
+			// list of names, which GNU wc quotes back when it cannot open one.
+			printsContent := len(indirect) > 0 || !(isGrep && quiet) && !printsNoContent(tokens)
 			open := func(paths []string) {
 				for _, path := range paths {
 					if seen[path] {

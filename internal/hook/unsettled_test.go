@@ -141,6 +141,8 @@ func TestTheExemptReadersKeepDeferring(t *testing.T) {
 		{`diff -q "$F" a.go`, `diff "$F" a.go`},
 		{`diff -rq "$F" a.go`, `diff -r "$F" a.go`},
 		{`diff --brief "$F" a.go`, `diff -x q "$F" a.go`},
+		{`diff --bri "$F" a.go`, `cmp --verb "$F" a.go`},
+		{`tail --fol=name "$F"`, `cmp --print-b "$F" a.go`},
 		{`grep -l foo "$F"`, `grep foo "$F"`},
 		{`grep -c foo "$F"`, `grep -n foo "$F"`},
 		{`tail -f "$F"`, `tail "$F"`},
