@@ -52,7 +52,9 @@ func sysLink(t *testing.T, name, target string) {
 
 // Git Bash follows an MSYS system-file link and a `.lnk` link. Go reads the
 // first as a regular file and finds nothing at the second, so the hook opened
-// a path that was not there and allowed the call with no record (Q309).
+// a path that was not there and allowed the call with no record (Q309). Git
+// Bash also reaches either through a native link to it, and a `.lnk` by its
+// own filename, both driven in run 49224812654.
 func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 	bashShell(t)
 	dir := t.TempDir()
@@ -60,11 +62,28 @@ func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 	plant(t, dir, "file.txt", "PORT=3000\n")
 	sysLink(t, filepath.Join(dir, "SYS"), "k/deep")
 	sysLink(t, filepath.Join(dir, "SYSF"), "k/deep/key.txt")
+	for name, target := range map[string]string{"NF": "SYS", "NO": "file.txt", "DANG": "nowhere"} {
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/d", filepath.Join(dir, "ND"), "SYS").CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, out)
+	}
 	// A shortcut WScript.Shell writes is not one Git Bash follows, so only
-	// Git Bash can make this kind.
+	// Git Bash can make this kind; the two written here are the precision arms.
 	_, lnk := gitBash(t, dir, "ln -s k/deep LNK && ln -s k/deep/key.txt LNKF", "MSYS=winsymlinks:lnk")
+	shortcut := "$w=New-Object -ComObject WScript.Shell; foreach ($p in @(@('SC','k\\deep\\key.txt'),@('SCD','k\\deep'))) " +
+		"{ $s=$w.CreateShortcut((Join-Path '" + dir + "' ($p[0]+'.lnk'))); $s.TargetPath=(Join-Path '" + dir + "' $p[1]); $s.Save() }"
+	if out, err := exec.Command("powershell", "-NoProfile", "-Command", shortcut).CombinedOutput(); err != nil {
+		t.Fatalf("shortcut: %v %s", err, out)
+	}
+	if !lnk && os.Getenv("CI") != "" {
+		t.Fatal("no Git Bash on this runner, so the .lnk arms would skip unseen")
+	}
 
-	for _, operand := range []string{"SYS/key.txt", "SYSF", "SYS/*.txt", "LNK/key.txt", "LNKF"} {
+	for _, operand := range []string{"SYS/key.txt", "SYSF", "SYS/*.txt", "NF/key.txt", "ND/key.txt",
+		"LNK/key.txt", "LNKF", "LNK.lnk/key.txt", "LNKF.lnk"} {
 		t.Run("cat "+operand, func(t *testing.T) {
 			if strings.HasPrefix(operand, "LNK") && !lnk {
 				t.Skip("no Git Bash here to make a .lnk link")
@@ -78,13 +97,31 @@ func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 			refusedUnsettled(t, code, stdout, stderr)
 		})
 	}
-	// The precision the check costs: neither opens anything under Git Bash.
-	for _, operand := range []string{"nosuch/x", "file.txt/x"} {
+	// The precision the check costs: none of these opens a key under Git
+	// Bash, a native link is read as what it names, and an ordinary shortcut
+	// lacks the read-only attribute Git Bash's own `.lnk` carries.
+	for _, operand := range []string{"nosuch/x", "file.txt/x", "NO", "DANG", "DANG/x", "SC", "SCD/key.txt"} {
 		t.Run("cat "+operand, func(t *testing.T) {
-			if got, ok := gitBash(t, dir, "cat "+operand); ok && !strings.Contains(got, "cat: ") {
-				t.Fatalf("Git Bash printed %q, want an error", got)
+			if got, ok := gitBash(t, dir, "cat "+operand); ok && strings.Contains(got, secret) {
+				t.Fatalf("Git Bash printed the key: %q", got)
 			}
 			allowed(t, bashCall(t, "cat "+operand, dir))
 		})
 	}
+}
+
+// A `..` after a junction: Git Bash reads k/key.txt through it, and Go's
+// EvalSymlinks reports the junction as missing, so before Q304 the hook
+// scanned ./key.txt and the key crossed (run 49189738077).
+func TestOnWindowsADotDotAfterAJunctionIsRefused(t *testing.T) {
+	bashShell(t)
+	dir := linkFixture(t)
+	if out, err := exec.Command("cmd", "/c", "mklink", "/j", filepath.Join(dir, "J"), filepath.Join(dir, "k", "deep")).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, out)
+	}
+	if got, ok := gitBash(t, dir, "cat J/../key.txt"); ok && !strings.Contains(got, secret) {
+		t.Fatalf("Git Bash printed %q, want the key: not a link it follows", got)
+	}
+	code, stdout, stderr := drive(t, bashCall(t, "cat J/../key.txt", dir))
+	refusedUnsettled(t, code, stdout, stderr)
 }
