@@ -14,9 +14,11 @@ const cygwinCookie = "!<symlink>"
 
 // gitBashLink reports whether path passes through a link Git Bash follows and
 // Go does not: a system file opening with Cygwin's cookie, which Go stats as a
-// regular file, or a missing name beside a `.lnk` of the same name, which Go
-// does not find at all (Q309). A glob stops at its first wild element, since
-// only the part before it is a path yet.
+// regular file, or a read-only `.lnk`, which Git Bash follows by its own name
+// and by the name without the suffix (Q309). os.Stat, not Lstat, so a native
+// link or a junction is read as what it names: Git Bash reaches a system file
+// through either. A glob stops at its first wild element, since only the part
+// before it is a path yet.
 func gitBashLink(path string, glob bool) bool {
 	vol := filepath.VolumeName(path)
 	at := vol
@@ -28,21 +30,37 @@ func gitBashLink(path string, glob bool) bool {
 			return false
 		}
 		at += `\` + e
-		info, err := os.Lstat(at)
+		info, err := os.Stat(at)
 		switch {
 		case err != nil:
-			_, err := os.Lstat(at + ".lnk")
-			return err == nil
+			info, err := os.Stat(at + ".lnk")
+			return err == nil && cygwinShortcut(info)
 		case info.Mode().IsRegular():
-			return cygwinLink(at, info)
+			return strings.EqualFold(filepath.Ext(e), ".lnk") && cygwinShortcut(info) ||
+				cygwinLink(at, info)
 		}
 	}
 	return false
 }
 
+// cygwinShortcut reports whether a `.lnk` carries the read-only attribute,
+// without which Git Bash reads it as an ordinary file: a copy of its own link
+// with the attribute cleared was not followed in run 49232344293. Necessary
+// rather than sufficient, since a WScript shortcut given it was not followed
+// either, so a read-only shortcut costs a turn it need not.
+func cygwinShortcut(info fs.FileInfo) bool {
+	return attributes(info)&syscall.FILE_ATTRIBUTE_READONLY != 0
+}
+
+func attributes(info fs.FileInfo) uint32 {
+	if attrs, ok := info.Sys().(*syscall.Win32FileAttributeData); ok {
+		return attrs.FileAttributes
+	}
+	return 0
+}
+
 func cygwinLink(path string, info fs.FileInfo) bool {
-	attrs, ok := info.Sys().(*syscall.Win32FileAttributeData)
-	if !ok || attrs.FileAttributes&syscall.FILE_ATTRIBUTE_SYSTEM == 0 {
+	if attributes(info)&syscall.FILE_ATTRIBUTE_SYSTEM == 0 {
 		return false
 	}
 	f, err := os.Open(path)

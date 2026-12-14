@@ -71,8 +71,13 @@ func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 		t.Fatalf("mklink: %v %s", err, out)
 	}
 	// A shortcut WScript.Shell writes is not one Git Bash follows, so only
-	// Git Bash can make this kind.
+	// Git Bash can make this kind; the two written here are the precision arms.
 	_, lnk := gitBash(t, dir, "ln -s k/deep LNK && ln -s k/deep/key.txt LNKF", "MSYS=winsymlinks:lnk")
+	shortcut := "$w=New-Object -ComObject WScript.Shell; foreach ($p in @(@('SC','k\\deep\\key.txt'),@('SCD','k\\deep'))) " +
+		"{ $s=$w.CreateShortcut((Join-Path '" + dir + "' ($p[0]+'.lnk'))); $s.TargetPath=(Join-Path '" + dir + "' $p[1]); $s.Save() }"
+	if out, err := exec.Command("powershell", "-NoProfile", "-Command", shortcut).CombinedOutput(); err != nil {
+		t.Fatalf("shortcut: %v %s", err, out)
+	}
 	if !lnk && os.Getenv("CI") != "" {
 		t.Fatal("no Git Bash on this runner, so the .lnk arms would skip unseen")
 	}
@@ -93,8 +98,9 @@ func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 		})
 	}
 	// The precision the check costs: none of these opens a key under Git
-	// Bash, and a native link is read as what it names.
-	for _, operand := range []string{"nosuch/x", "file.txt/x", "NO", "DANG", "DANG/x"} {
+	// Bash, a native link is read as what it names, and an ordinary shortcut
+	// lacks the read-only attribute Git Bash's own `.lnk` carries.
+	for _, operand := range []string{"nosuch/x", "file.txt/x", "NO", "DANG", "DANG/x", "SC", "SCD/key.txt"} {
 		t.Run("cat "+operand, func(t *testing.T) {
 			if got, ok := gitBash(t, dir, "cat "+operand); ok && strings.Contains(got, secret) {
 				t.Fatalf("Git Bash printed the key: %q", got)
