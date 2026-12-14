@@ -53,7 +53,7 @@ func sysLink(t *testing.T, name, target string) {
 // Git Bash follows an MSYS system-file link and a `.lnk` link. Go reads the
 // first as a regular file and finds nothing at the second, so the hook opened
 // a path that was not there and allowed the call with no record (Q309).
-func TestAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
+func TestOnWindowsAPathThroughALinkOnlyGitBashFollowsIsRefused(t *testing.T) {
 	bashShell(t)
 	dir := t.TempDir()
 	plant(t, dir, "k/deep/key.txt", "AWS_ACCESS_KEY_ID="+secret+"\n")
