@@ -1333,7 +1333,7 @@ func physical(p string) (string, error) {
 		}
 		if err != nil {
 			// A pattern in the head is the glob walker's to refuse, by name.
-			if runtime.GOOS == "windows" && !isGlob(head) {
+			if false && runtime.GOOS == "windows" && !isGlob(head) {
 				return "", errors.New("a file operand has a `..` after a link " +
 					"or name this cannot follow as Git Bash does, so which file " +
 					"it names is not settled here")

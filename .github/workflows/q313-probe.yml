@@ -11,28 +11,19 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Chains, suffix spellings and wildcards, under Git Bash and the hook
+      - name: Which .lnk Git Bash follows, by attribute
         shell: bash
         run: |
           set -u
-          go build -o "$RUNNER_TEMP/spill-guard.exe" ./cmd/spill-guard
-          KEY="$PWD/testdata/corpus/planted/aws-access-key-id.env"
-          HOOKPY=$(cygpath -w "$PWD/probe313/hook.py"); SG="$RUNNER_TEMP/spill-guard.exe"; export PROBE_SHELL="C:\\Program Files\\Git\\bin\\bash.exe"; echo "PROBE_SHELL=$PROBE_SHELL"
-          mk() { D="$RUNNER_TEMP/c/$1"; mkdir -p "$D/k/deep"; cp "$KEY" "$D/k/deep/key.txt"; printf 'MARK_TOP\n' > "$D/key.txt"; cd "$D"; W=$(cygpath -w "$D"); }
-          run() { local cmds=(); for op in "$@"; do echo "== bash [$op]: $(cat $op 2>&1 | head -c 60 | tr '\n' ' ')"; cmds+=("cat $op"); done; python "$HOOKPY" "$SG" "$W" Bash "${cmds[@]}"; }
-          mk starsys
-          MSYS=winsymlinks:sys ln -s k/deep SYS
-          echo "expands to: $(echo */key.txt)"
-          run '*/key.txt'
-          mk starlnk
+          D="$RUNNER_TEMP/lnkattr"; mkdir -p "$D/k/deep"; printf 'MARK_K\n' > "$D/k/deep/key.txt"; cd "$D"; W=$(cygpath -w "$D")
           MSYS=winsymlinks:lnk ln -s k/deep LNK
-          echo "expands to: $(echo */key.txt)"
-          run '*/key.txt'
-          mk syssuffix
-          MSYS=winsymlinks:sys ln -s k/deep/key.txt SYSF
-          echo "expands to: $(echo SYSF*)"
-          run 'SYSF*' SYSF
-          mk shortcut
-          powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SC.lnk'); \$s.TargetPath='$W\\k\\deep\\key.txt'; \$s.Save(); \$d=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SCD.lnk'); \$d.TargetPath='$W\\k\\deep'; \$d.Save()"
-          cmd //c "dir /a"
-          run SC.lnk SC SCD.lnk/key.txt SCD/key.txt
+          powershell -NoProfile -Command "\$s=(New-Object -ComObject WScript.Shell).CreateShortcut('$W\\SC.lnk'); \$s.TargetPath='$W\\k\\deep'; \$s.Save()"
+          cp SC.lnk SCR.lnk; cmd //c "attrib +R $W\\SCR.lnk"
+          cp LNK.lnk LNKW.lnk; cmd //c "attrib -R $W\\LNKW.lnk"
+          cmd //c "attrib $W\\*.lnk"
+          for X in LNK SC SCR LNKW; do echo "== bash $X: ls=[$(ls -ld $X 2>&1)] cat=[$(cat $X/key.txt 2>&1)]"; done
+      - name: The junction subtest against physical with Q304's Windows arm removed
+        shell: bash
+        run: |
+          go test -count=1 -v -run 'TestOnWindowsADotDotAfterAJunctionIsRefused' ./internal/hook > jx.log 2>&1; rc=$?
+          grep -E '^(=== RUN|--- |\s+\S+_test.go:|ok|FAIL)' jx.log | cut -c1-300; echo "go test rc=$rc"
