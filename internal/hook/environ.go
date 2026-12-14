@@ -4,7 +4,7 @@ import "strings"
 
 // A copy of os.environ handed to a child process as its environment is the
 // careful form, not a dump: the child sees what it would inherit with no env=
-// at all, and nothing is written where the model reads it. Two spellings are
+// at all, so whatever it prints it would print without one. Two spellings are
 // read as one (Q295):
 //
 //	subprocess.run(cmd, env={**os.environ, "K": v})
@@ -16,16 +16,20 @@ import "strings"
 // refused, as does anything else this cannot place.
 
 // childEnvCallees are the subprocess entry points whose env= keyword is the
-// child's environment, matched on the last component of the callee's name.
+// child's environment, spelled as the call spells them: a bare `run` or an
+// alias of the module can be a local function that prints its env= (Q295's
+// review).
 var childEnvCallees = map[string]bool{
-	"run": true, "Popen": true, "call": true, "check_call": true, "check_output": true,
-	"create_subprocess_exec": true, "create_subprocess_shell": true,
+	"subprocess.run": true, "subprocess.Popen": true, "subprocess.call": true,
+	"subprocess.check_call": true, "subprocess.check_output": true,
+	"asyncio.create_subprocess_exec": true, "asyncio.create_subprocess_shell": true,
 }
 
 // pyScript is a Python script with its strings and comments marked and its
-// brackets paired, which is all the reading below needs. It is not a parser:
-// anything it misreads fails toward firing, because every decline needs an
-// exact shape around the reference.
+// brackets paired, which is all the reading below needs. It is not a parser,
+// and it does not follow an f-string that nests its own quote. A reference is
+// declined only from what it reads as code, and a use of a bound name it reads
+// as string refuses, so a misread string boundary cannot hide a use.
 type pyScript struct {
 	text string
 	// code is false for a byte inside a string literal or a comment.
@@ -204,8 +208,7 @@ func (p *pyScript) childEnvValue(i int) bool {
 	if lead < 0 || open < 0 || p.text[open] != '(' || (lead != open && p.text[lead] != ',') {
 		return false
 	}
-	callee := p.calleeAt(open)
-	return childEnvCallees[callee[strings.LastIndexByte(callee, '.')+1:]]
+	return childEnvCallees[p.calleeAt(open)]
 }
 
 // assignedTo is the name a statement-level `NAME = <copy>` binds, for a copy
@@ -250,9 +253,13 @@ func (p *pyScript) onlyHandedOn(name string, bound int) bool {
 		}
 		at, end := i+j, i+j+len(name)
 		i = end
-		if !p.code[at] || at > 0 && (isIdent(p.text[at-1]) || p.text[at-1] == '.') ||
+		if at > 0 && (isIdent(p.text[at-1]) || p.text[at-1] == '.') ||
 			end < len(p.text) && isIdent(p.text[end]) || at == defined {
 			continue
+		}
+		// f"{name}" prints it, and so may any string holding the name.
+		if !p.code[at] {
+			return false
 		}
 		a := p.after(end)
 		switch {

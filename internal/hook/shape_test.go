@@ -187,7 +187,7 @@ func TestACopyHandedToAChildIsNotADump(t *testing.T) {
 		{"env=dict(os.environ); env['K']=os.getcwd()\nr=subprocess.run(cmd, env=env)", false},
 		{"def f():\n    env = dict(os.environ, K=ws)\n    p = subprocess.run(cmd, env=env)\n", false},
 		{"env=dict(os.environ,A=\"4\",B=\"0\")\np=subprocess.Popen(cmd,env=env)", false},
-		{"sp.check_output(cmd, env={**os.environ})", false},
+		{"subprocess.check_output(cmd, env={**os.environ})", false},
 
 		{"e=dict(os.environ)\nprint('n', len(e))", true},
 		{"e=dict(os.environ); print(e)", true},
@@ -203,6 +203,14 @@ func TestACopyHandedToAChildIsNotADump(t *testing.T) {
 		{"self.env = dict(os.environ); print(self.env)", true},
 		{"print('subprocess.run(cmd, env={**os.environ})')", true},
 		{"env = dict(os.environ) # copy\nsubprocess.run(cmd, env=env)", true},
+		// A use inside a string prints the copy as surely as one outside it,
+		// and an f-string nesting its own quote must not hide the next line.
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"env: {e}\")", true},
+		{"e=dict(os.environ)\nsubprocess.run(cmd, env=e)\nprint(f\"{'\"'}\")\nprint(e)", true},
+		// The callee as the call spells it: a bare or aliased name can be local.
+		{"def run(env=None): print(env)\nrun(env=dict(os.environ))", true},
+		{"call=lambda env: print(env)\ncall(env={**os.environ})", true},
+		{"sp.check_output(cmd, env={**os.environ})", true},
 	} {
 		if got := wholeEnvironment(tc.script); got != tc.want {
 			t.Errorf("wholeEnvironment(%q) = %v, want %v", tc.script, got, tc.want)
