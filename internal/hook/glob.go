@@ -31,6 +31,9 @@ var posixClass = regexp.MustCompile(`\[[:=.][^]]*[:=.]\]`)
 var errCannotExpand = errors.New("a file operand is a glob this cannot expand, " +
 	"so which files this command would read is not settled here")
 
+var errGitBashLink = errors.New("a file operand passes through a link Git Bash " +
+	"follows and this cannot read, so which file it names is not settled here")
+
 func isGlob(operand string) bool { return strings.ContainsAny(operand, "*?[") }
 
 // altersGlobbing reports whether a segment changes what a later pattern in the
@@ -132,8 +135,14 @@ func expand(operand, cwd string, cwdUnknown, globsAltered, qualified bool) ([]st
 // bash.go walks the pattern only once every literal in the string is settled.
 func expansion(operand, cwd string, cwdUnknown, globsAltered, qualified bool) (string, bool, error) {
 	path, err := resolve(operand, cwd, cwdUnknown)
-	if err != nil || path == "" || !isGlob(operand) {
+	if err != nil || path == "" {
 		return path, false, err
+	}
+	if gitBashLink(path, isGlob(operand)) {
+		return "", false, errGitBashLink
+	}
+	if !isGlob(operand) {
+		return path, false, nil
 	}
 	// Windows only, as elsewhere a leading `/` is absolute. resolve maps
 	// Git Bash's `/c/proj` to `C:/proj`, but whether this walk there matches
