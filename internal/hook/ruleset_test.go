@@ -51,7 +51,12 @@ func TestARulesetThatWillNotLoadBlocksEveryCall(t *testing.T) {
 		return func(stdout, stderr *bytes.Buffer) (int, bool) {
 			ctx, pace, stalled := stallOn(label, true)
 			code := runPaced(ctx, pace, time.Now(), unhurried, strings.NewReader(payload), stdout, stderr)
-			return code, reached(stalled)
+			select {
+			case <-stalled:
+				return code, true
+			default:
+				return code, false
+			}
 		}
 	}
 	for _, tc := range []arm{
