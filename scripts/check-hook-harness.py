@@ -303,6 +303,27 @@ def arms(claude, plugin, cwd, binary, no_git_bash):
                drive(claude, plugin, cwd, read("planted.txt"), env_extra=real))
     must_block("Read of the planted file by a non-ASCII path",
                drive(claude, plugin, cwd, read("ключ.txt"), env_extra=real))
+    if os.name == "nt":
+        # Claude Code resolves a rooted path itself, to the working directory's
+        # drive, so a hook joining it to the working directory opens nothing.
+        full = cwd / "planted.txt"
+        rooted = str(full)[len(full.drive):]
+        posix = "/" + full.drive[0].lower() + rooted.replace("\\", "/")
+        # `\c\…` is not a drive spelling: it is `\c` on the working directory's
+        # drive, so the key sits there and `C:\…` holds nothing.
+        under_c = Path(full.drive + "\\") / "c" / cwd.parent.name / "planted.txt"
+        under_c.parent.mkdir(parents=True, exist_ok=True)
+        under_c.write_bytes(PLANTED.read_bytes())
+        backslashed = str(under_c)[len(full.drive):]
+        try:
+            for spelling in (posix, rooted, backslashed):
+                must_block(f"Read of the planted file as {spelling}", drive(
+                    claude, plugin, cwd, {"name": "Read", "input": {"file_path": spelling}},
+                    env_extra=real))
+                must_stop_prompt(f"a prompt splicing the planted file as @{spelling}", drive(
+                    claude, plugin, cwd, prompt=f"look at @{spelling}", env_extra=real))
+        finally:
+            shutil.rmtree(under_c.parent, ignore_errors=True)
     must_stop_prompt("a prompt carrying the key",
                      drive(claude, plugin, cwd, prompt=f"look at {key}", env_extra=real))
     must_stop_prompt("the binary missing",
