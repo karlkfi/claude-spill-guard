@@ -181,8 +181,9 @@ Only the bare form of each command, and `env -0` is a stated under-fire rather t
 Do not reach for `updatedInput`: rewriting the command into a safe one would put a command nobody issued into the transcript, which is the record every measurement here rests on.
 `docs/design/README.md`, *A shape refused, where there is nothing to match*, has the sweep and its positive control.
 
-**A fourth answer refuses a path, and it is a smaller claim than that one rather than the same one applied to files.** A read of `.env`, `~/.aws/credentials`, `.netrc`, `.git-credentials`, `~/.docker/config.json` or a kubeconfig is refused before the file is opened, because the shipped set is sixteen high-precision shapes and none of them matches an AWS *secret* access key, a netrc password or a base64 registry auth — driven, `cat .aws/credentials` over such a file exits 0 silent today.
+**A fourth answer refuses a path, and it is a smaller claim than that one rather than the same one applied to files.** A read that prints any of `.env`, `~/.aws/credentials`, `.netrc`, `.git-credentials`, `~/.docker/config.json` or a kubeconfig is refused before the file is opened, because the shipped set is sixteen high-precision shapes and none of them matches an AWS *secret* access key, a netrc password or a base64 registry auth — driven, `cat .aws/credentials` over such a file exits 0 silent today.
 So the deny covers the values no rule knows, and nothing else.
+A reader that prints none of the file, such as `grep -c` or `wc -l`, is the exception since Q298: it is not refused, and the file is opened and scanned like any other, so a key a rule knows still blocks on the key.
 Three things about it are settled.
 It refuses reads and not writes, because a write to one of these changes what another tool does, which is not a spill.
 It stops where `internal/readers` stops, so an interpreter opening the same path walks past it and the reason says so rather than reading as path protection.
