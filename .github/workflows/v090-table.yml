@@ -1,0 +1,35 @@
+name: v090-table
+on:
+  push:
+    branches: [v090-table-throwaway]
+permissions:
+  contents: read
+jobs:
+  table:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build v0.8.2 and main
+        shell: bash
+        run: |
+          set -eu
+          V=github.com/karlkfi/claude-spill-guard/internal/version.Version
+          build() {
+            git worktree add -q --detach "$RUNNER_TEMP/$1" "$2"
+            (cd "$RUNNER_TEMP/$1" && git log -1 --format="$1 from $2: %H" &&
+              go build -ldflags "-X $V=$3" -o "$RUNNER_TEMP/$1.exe" ./cmd/spill-guard)
+            "$RUNNER_TEMP/$1.exe" version
+            go version -m "$RUNNER_TEMP/$1.exe" > "$RUNNER_TEMP/$1.txt"
+            grep "vcs\." "$RUNNER_TEMP/$1.txt"
+          }
+          build old refs/tags/v0.8.2 0.8.2
+          build new 8e291a8 main-8e291a8
+      - name: The table
+        shell: bash
+        run: python table090/table.py "$RUNNER_TEMP/old.exe" "$RUNNER_TEMP/new.exe" testdata/corpus/planted/aws-access-key-id.env
