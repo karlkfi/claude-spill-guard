@@ -98,6 +98,8 @@ def row(change, tool, shown, payload, cwd, control, want, **env):
     seen = []
     for label, argv in control:
         rc, out = sh(argv, ROOT / cwd, **env)
+        # pwsh 7's Select-String colours the match, inside the key.
+        out = re.sub(r"\x1b\[[0-9;]*m", "", out)
         got = KEY in out.replace("\r", "").replace("\n", "")
         print(f"   control {label}: rc={rc} key={got} output={out.replace(KEY, '<KEY>')[:200]!r}")
         if got != want:
