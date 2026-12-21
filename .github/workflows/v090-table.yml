@@ -33,3 +33,9 @@ jobs:
       - name: The table
         shell: bash
         run: python table090/table.py "$RUNNER_TEMP/old.exe" "$RUNNER_TEMP/new.exe" testdata/corpus/planted/aws-access-key-id.env
+      - name: The notes' 48 macOS rows
+        shell: bash
+        run: |
+          git fetch -q origin main
+          git show 9941d88:docs/releases/v0.9.0.md > "$RUNNER_TEMP/notes.md"
+          python table090/table48.py "$RUNNER_TEMP/old.exe" "$RUNNER_TEMP/new.exe" testdata/corpus/planted/aws-access-key-id.env "$RUNNER_TEMP/notes.md"
