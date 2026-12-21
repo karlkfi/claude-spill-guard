@@ -25,8 +25,8 @@ jobs:
             (cd "$RUNNER_TEMP/$1" && git log -1 --format="$1 from $2: %H" &&
               go build -ldflags "-X $V=$3" -o "$RUNNER_TEMP/$1.exe" ./cmd/spill-guard)
             "$RUNNER_TEMP/$1.exe" version
-            go version -m "$RUNNER_TEMP/$1.exe" > "$RUNNER_TEMP/$1.txt"
-            grep "vcs\." "$RUNNER_TEMP/$1.txt"
+            test -z "$(git -C "$RUNNER_TEMP/$1" status --porcelain)"
+            sha256sum "$RUNNER_TEMP/$1.exe"
           }
           build old refs/tags/v0.8.2 0.8.2
           build new 8e291a8 main-8e291a8
